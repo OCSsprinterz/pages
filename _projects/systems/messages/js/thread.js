@@ -2,14 +2,12 @@
 // topic on the socket, and sends, edits and deletes through REST. For a direct message
 // it also keeps read state current: opening it, or a message arriving while the tab is
 // visible, marks it read and tells the navbar bell (assets/js/api/dm-notifications.js).
-// A direct message also shows a live line ("Grace is typing…", "Seen 7:42 PM"; js/live-status.js)
-// when the host provides `elements.liveStatus` and an api with `dmTyping`.
 // /dm makes one pane for the page. conversation-embed.js makes one per embedded chat,
 // which is why a pane can be read-only, use its host's wording and be destroyed.
 // Replies carry a [[reply:...]] marker at the start of their body (chat-reply.js,
 // reached through `richText`); an image pasted into the composer is attached like one
 // picked with the Image control or dropped on the composer.
-import { classifyDmEvent, classifyGroupEvent, dmMessage, groupMessage } from './messages-model.js';
+import { classifyDmEvent, classifyDmStatus, classifyGroupEvent, dmMessage, groupMessage } from './messages-model.js';
 import { ChatCommands } from './chat-commands.js';
 import { CodeBlocks } from './code-model.js';
 import { CodeComposer } from './code-composer.js';
@@ -19,16 +17,24 @@ import { ComposerFiles } from './composer-files.js';
 import { readImageFile } from './dialogs.js';
 import { FileActions } from './file-actions.js';
 import { FileViewer } from './file-viewer.js';
+import { EmojiShortcodes } from './emoji-shortcodes.js';
 import { FilesMarker } from './files-model.js';
+import { MentionMenu } from './mentions.js';
 import { createMessageLog, withTexts } from './message-log.js';
 import { Reactions } from './reactions.js';
-import { LiveStatus } from './live-status.js';
+import { SlashCommands } from './slash-commands.js';
+import { ThreadMarker } from './thread-replies.js';
+import { TypingIndicator, TypingSignal } from './typing-indicator.js';
 
 // What the pane says, worded for /dm. A host passes its own wording for any of these in
 // `texts`.
 // Which of the texts below a refusal from Spring shows, by the reason Spring gives. Any other failure says
 // to try again.
-const REFUSAL_TEXTS = Object.freeze({ mentor_no_direct_messages: 'refusedNoDirectMessages' });
+const REFUSAL_TEXTS = Object.freeze({
+  mentor_no_direct_messages: 'refusedNoDirectMessages',
+  // A guest's messages live in localStorage (guest-store.js), which holds a few megabytes.
+  guest_storage_full: 'guestStorageFull',
+});
 
 export const THREAD_TEXTS = Object.freeze({
   idleTitle: 'Pick a conversation',
@@ -61,6 +67,9 @@ export const THREAD_TEXTS = Object.freeze({
   gistConnect: 'Connect GitHub on your Profile to save gists:',
   gistConnectLink: 'GitHub Gist connection',
   gistFailed: 'Could not save the gist. Try again.',
+  guestStorageFull: 'This browser has no room left for guest messages. Delete a few images, or sign in.',
+  // The line under the composer while someone else writes (typing-indicator.js).
+  ...TypingIndicator.TEXTS,
 });
 
 // What an open conversation with no messages says, unless the host passes `emptyState`.
@@ -78,6 +87,11 @@ export function createThread({
   readOnly = false, onSchedule = null, emptyState = null, texts = {}, formatBody = null,
   groupFiles = null, onOpenFolder = null, viewer: sharedViewer = null, linkCards = null,
   runCode = null, onCommand = () => {}, profileUrl = '/profile', onChanged = () => {},
+  // The Slack-style extras /dm turns on (an embed leaves them off): threads beside the chat
+  // (thread-panel.js), Save for later and Copy link on each message, drafts kept per
+  // conversation (local-prefs.js), and @mentions of mentionPeople().
+  threads = false, onOpenThread = null, onThreadActivity = () => {}, onSaveMessage = null, isMessageSaved = null,
+  onCopyLink = null, drafts = null, mentionPeople = null,
 }) {
   if (emptyState !== null && (typeof emptyState !== 'object' || typeof emptyState.title !== 'string')) {
     throw new TypeError('createThread: emptyState must be null or { title, hint }');
@@ -95,6 +109,9 @@ export function createThread({
       reactions: id => api.dmReactions(id),
       react: (id, messageId, reaction, on) => api.setDmReaction(id, messageId, reaction, on),
       topic: id => `/topic/dm/${id}`,
+      // Typing frames come on their own topic, which only participants may follow.
+      statusTopic: id => `/topic/dm/${id}/status`,
+      typing: (id, on) => api.setDmTyping(id, on),
       selfKey: me.uid,
     },
     group: {
@@ -106,6 +123,7 @@ export function createThread({
       reactions: id => api.groupReactions(id),
       react: (id, messageId, reaction, on) => api.setGroupReaction(id, messageId, reaction, on),
       topic: id => `/topic/group/${id}`,
+      typing: (id, on) => api.setGroupTyping(id, on),
       selfKey: me.name,
     },
   };
@@ -132,6 +150,8 @@ export function createThread({
   let editingReply = null; // the reply marker of the message being edited, kept on save
   let editingFiles = []; // the files the message being edited lists, kept on save
   let editingCode = null; // { language, code } of the message being edited, kept on save
+  let editingThread = null; // { parentId, alsoToChannel } of a thread reply being edited, kept on save
+  let draftTimer = null;
   let unsentFiles = null; // files already shared whose message didn't send yet
   let dragDepth = 0;
   let destroyed = false;
@@ -151,7 +171,7 @@ export function createThread({
 
   // A read-only pane shows the conversation but can't change it: no composer, and no
   // reply, edit or delete.
-  const log = createMessageLog(elements.messages, {
+  const logOptions = {
     richText, me, onEdit: beginEdit, onDelete: deleteMessage, onReply: canReply ? beginReply : null,
     onSchedule, readOnly, texts, formatBody, linkCards, runCode,
     onPin: readOnly ? null : (message, pinned) => togglePin(message, pinned),
@@ -162,7 +182,37 @@ export function createThread({
       : (language, code) => commands.saveGist(language, code, `snippet.${CodeBlocks.languageOf(language)?.extension || 'txt'}`),
     onFile: fileActions ? (action, item, control) => fileActions.handle(action, item, control) : null,
     thumbnail: fileActions ? item => fileActions.thumbnail(item) : null,
-  });
+    threads: threads && !readOnly && Boolean(onOpenThread),
+    onOpenThread: readOnly ? null : onOpenThread,
+    onThreadActivity,
+    onSave: readOnly ? null : onSaveMessage,
+    isSaved: isMessageSaved,
+    onCopyLink,
+    mentionNames: mentionPeople ? () => [...mentionPeople().map(person => person?.name), me.name] : null,
+  };
+  const log = createMessageLog(elements.messages, logOptions);
+
+  // A second log for the thread panel (thread-panel.js): it draws a thread's messages with the
+  // same buttons, and each button acts on the conversation's own copy of that message, so an
+  // edit keeps its thread and a reaction reaches both.
+  function createThreadLog(element) {
+    const own = message => log.get(message?.key) || message;
+    return createMessageLog(element, {
+      ...logOptions,
+      threads: false,
+      onOpenThread: null,
+      onReply: null,
+      onChange: () => {},
+      onThreadActivity: () => {},
+      onEdit: message => beginEdit(own(message)),
+      onDelete: (message, button) => deleteMessage(own(message), button),
+      onPin: logOptions.onPin ? (message, pinned) => togglePin(own(message), pinned) : null,
+      onReact: logOptions.onReact ? (message, reaction, on) => react(own(message), reaction, on) : null,
+      onSave: logOptions.onSave ? message => logOptions.onSave(own(message)) : null,
+      isSaved: isMessageSaved ? message => isMessageSaved(own(message)) : null,
+      onCopyLink: onCopyLink ? message => onCopyLink(own(message)) : null,
+    });
+  }
   // Pasted images go where the Image control's would, so only where that control exists.
   const composer = readOnly
     ? null
@@ -191,6 +241,10 @@ export function createThread({
     onSubmit: () => submit(),
     onClose: () => composer.focus(),
   }) : null;
+  // Typing @ offers the people in the conversation.
+  const mentionMenu = composer && elements.commandHost && mentionPeople ? new MentionMenu({
+    composer, host: elements.commandHost, people: () => mentionPeople(), exclude: me.uid,
+  }) : null;
   const commandMenu = composer && elements.commandHost ? new CommandMenu({
     composer,
     host: elements.commandHost,
@@ -211,9 +265,14 @@ export function createThread({
     else elements.form.insertBefore(replyBar.element, elements.form.firstChild);
   }
 
-  // Only a host that has the line's element and the api calls gets it; embeds and older hosts don't.
-  const live = elements.liveStatus && typeof api.dmTyping === 'function'
-    ? new LiveStatus({ element: elements.liveStatus, api, me, lastMessage: () => log.last(), texts })
+  // "Alex is typing…" just above the composer. /dm passes its own line; an embed gets one made here,
+  // after its composer. Signals go out only from a composer whose API has the typing calls (a
+  // guest's doesn't), so a read-only pane or an older host sends none.
+  const typingElement = elements.typing || (composer && elements.form.parentNode ? document.createElement('p') : null);
+  if (typingElement && !elements.typing) elements.form.parentNode.insertBefore(typingElement, elements.form.nextSibling);
+  const typingLine = typingElement ? new TypingIndicator({ element: typingElement, texts: text }) : null;
+  const typingSignal = composer && ['setDmTyping', 'setGroupTyping'].every(name => typeof api[name] === 'function')
+    ? new TypingSignal({ send: (kind, id, on) => kinds[kind].typing(id, on) })
     : null;
 
   const isOpen = (kind, id) => current?.kind === kind && current.id === id;
@@ -311,19 +370,39 @@ export function createThread({
   }
 
   function resetEdit() {
+    const wasEditing = Boolean(editing);
     editing = null;
     editingReply = null;
     editingFiles = [];
     editingCode = null;
+    editingThread = null;
     clearReply();
     composer?.clear();
     clearImage();
     showFormMessage('');
+    // An edit borrowed the box; the conversation's draft comes back when it is done.
+    if (wasEditing) restoreDraft();
     refreshComposer();
+  }
+
+  // ── Drafts (local-prefs.js) ─────────────────────────────────────────────────────
+  // What's typed in a conversation is kept for it, and put back when you return to it.
+  function saveDraft() {
+    clearTimeout(draftTimer);
+    if (!drafts || !composer || !current || editing) return;
+    drafts.set(current.kind, current.id, composer.getHTML());
+  }
+
+  function restoreDraft() {
+    if (!drafts || !composer || !current) return;
+    const draft = drafts.get(current.kind, current.id);
+    if (draft) composer.setHTML(draft);
   }
 
   function beginEdit(message) {
     if (!composer || pending || !message || message.deleted) return;
+    // Rewriting a sent message isn't writing a new one.
+    typingSignal?.stop();
     clearReply();
     editing = message;
     // The quote isn't editable text: it is set aside and put back on save.
@@ -335,6 +414,8 @@ export function createThread({
     // And so is its code block, which the editor can't show as text.
     const { language, code, html: words } = CodeBlocks.extractMarker(afterFiles);
     editingCode = code === null ? null : { language, code };
+    // A thread reply keeps its thread (message-log.js took the marker off its body).
+    editingThread = message.threadOf ? { parentId: message.threadOf, alsoToChannel: Boolean(message.alsoToChannel) } : null;
     composer.setHTML(words);
     showFormMessage('');
     refreshComposer();
@@ -358,8 +439,6 @@ export function createThread({
       const messages = await kinds[kind].load(id);
       if (!isOpen(kind, id)) return;
       messages.forEach(message => log.append(message, isMine(kind, message)));
-      // What was missed may now be the newest message, so "Seen" is worked out again.
-      live?.refresh();
     } catch (error) {
       console.warn('Messages: could not fetch new messages', error);
     }
@@ -420,8 +499,11 @@ export function createThread({
     if (sendingFiles && composerFiles?.problem()) return; // the tray says why
     const { kind, id } = current;
     const target = editing;
-    const html = composer.getHTML();
+    const typedHtml = composer.getHTML();
+    // :tada: becomes 🎉 (emoji-shortcodes.js), in the words only.
+    const html = EmojiShortcodes.replace(typedHtml);
     const reply = target ? editingReply : replyingTo;
+    const thread = target ? editingThread : null;
     const hadFocus = composer.element.contains(document.activeElement);
     pending = target ? 'edit' : 'send';
     showFormMessage('');
@@ -452,7 +534,8 @@ export function createThread({
       withCode = html ? `${html} ${url}` : url;
     }
     const withFiles = FilesMarker.add(withCode, files);
-    const outgoing = reply ? richText.addReplyMarker(withFiles, reply) : withFiles;
+    const withReply = reply ? richText.addReplyMarker(withFiles, reply) : withFiles;
+    const outgoing = thread ? ThreadMarker.add(withReply, thread.parentId, { alsoToChannel: thread.alsoToChannel }) : withReply;
     // Spring keeps a direct message to 2,000 characters, so a longer one never goes.
     if (kind === 'dm' && outgoing.length > ChatCommands.DM_MAX_LENGTH) {
       pending = null;
@@ -490,23 +573,24 @@ export function createThread({
     pending = null;
     if (target) {
       log.updateBody(target.key, outgoing);
-      live?.refresh();
       resetEdit();
       if (hadFocus) composer.focus();
       return;
     }
+    // The message itself takes you off everyone's typing line.
+    typingSignal?.reset();
     // The attachment and the reply went with that message; the next one starts clean.
     if (sendingImage) clearImage();
     if (reply && reply === replyingTo) clearReply();
-    // Keep anything typed while the message was sending.
-    if (composer.getHTML() === html) composer.clear();
+    // Keep anything typed while the message was sending, as the conversation's draft.
+    if (composer.getHTML() === typedHtml) composer.clear();
+    if (isOpen(kind, id)) saveDraft();
+    else drafts?.clear(kind, id);
     refreshComposer();
     // Your message comes back on the socket, but a socket that subscribed a moment ago can miss
     // it, so what the send answered goes on screen too (the log skips messages it has). Offline
     // nothing comes back, so fetch it.
     showSaved(kind, id, saved);
-    live?.noteSent();
-    live?.refresh();
     if (!socket.isConnected()) loadNew(kind, id);
   }
 
@@ -514,6 +598,26 @@ export function createThread({
   function sendHtml(html) {
     composer.setHTML(html);
     submit({ asCommand: false });
+  }
+
+  // A reply in a thread, from the thread panel's own composer. Resolves '' once it is sent,
+  // or the words that say why it wasn't.
+  async function sendThreadReply(parentId, html, { alsoToChannel = false } = {}) {
+    if (!current?.loaded || readOnly) return text.sendFailed;
+    const { kind, id } = current;
+    const outgoing = ThreadMarker.add(EmojiShortcodes.replace(html), parentId, { alsoToChannel });
+    if (kind === 'dm' && outgoing.length > ChatCommands.DM_MAX_LENGTH) return text.tooLongForDm;
+    try {
+      const saved = await kinds[kind].send(id, outgoing, null);
+      if (destroyed || !isOpen(kind, id)) return '';
+      showSaved(kind, id, saved);
+      if (!socket.isConnected()) loadNew(kind, id);
+      return '';
+    } catch (error) {
+      console.warn('Messages: could not send the thread reply', error);
+      const refusal = REFUSAL_TEXTS[error?.reason];
+      return refusal ? text[refusal] : text.sendFailed;
+    }
   }
 
   // A group send answers with the chat's messages, a DM send with the saved message's event.
@@ -590,7 +694,6 @@ export function createThread({
     try {
       await kinds[kind].remove(id, message.id);
       log.markDeleted(message.key);
-      live?.refresh();
       if (editing?.key === message.key) resetEdit();
       if (kind === 'dm') {
         window.dispatchEvent(new CustomEvent('dm:message-deleted', { detail: { conversationId: id, messageId: message.id } }));
@@ -612,9 +715,9 @@ export function createThread({
     switch (change.type) {
       case 'message':
         log.append(change.message, isMine(kind, change.message));
-        // A message from someone ends their "typing…"; any message moves "Seen".
-        if (kind === 'dm') live?.messageArrived(change.message);
         if (isMine(kind, change.message)) break;
+        // Their message arrived, so they are no longer typing it.
+        typingLine?.hide(change.message.senderKey);
         // Arriving in the conversation you are looking at means you have read it. A
         // group advances its read marker the same way a DM does, or a message received
         // while the group was open would still be counted as unread on the next load.
@@ -627,11 +730,9 @@ export function createThread({
         break;
       case 'edit':
         log.updateBody(change.id, change.body);
-        live?.refresh();
         break;
       case 'delete':
         log.markDeleted(change.id);
-        live?.refresh();
         if (editing?.key === change.id && pending !== 'edit') resetEdit();
         // Someone else deleting a message can change your unread count.
         if (kind === 'dm' && change.senderUid !== me.uid) window.dispatchEvent(new Event('dm:refresh-unread'));
@@ -655,9 +756,39 @@ export function createThread({
       case 'call':
         onCall(kind, id, change);
         break;
+      case 'typing':
+        showTyping(kind, change);
+        break;
       default:
         break;
     }
+  }
+
+  // Someone else started or stopped typing here. Your own frames (another tab of yours) aren't shown.
+  function showTyping(kind, change) {
+    if (!typingLine || !change.key || change.key === kinds[kind].selfKey) return;
+    if (change.typing) {
+      typingLine.show(change.key, change.name);
+      placeTypingLine();
+    } else {
+      typingLine.hide(change.key);
+    }
+  }
+
+  // The line floats just above the composer, or above the reply bar when that shows (sass/_composer.scss).
+  // Measured when it shows, since the composer grows with what you type.
+  function placeTypingLine() {
+    const box = typingElement?.offsetParent;
+    const anchor = replyBar && !replyBar.element.hidden ? replyBar.element : elements.form;
+    if (!box || !anchor || anchor.offsetParent !== box || !Number.isFinite(anchor.offsetTop)) return;
+    typingElement.style.bottom = `${Math.max(0, box.clientHeight - anchor.offsetTop)}px`;
+  }
+
+  // A frame from a DM's status topic. Typing is live, so it never waits for the history.
+  function handleStatus(kind, id, event) {
+    if (!isOpen(kind, id)) return;
+    const change = classifyDmStatus(event, id);
+    if (change.type === 'typing') showTyping(kind, change);
   }
 
   // Opening a conversation follows its topic before asking for its history, so nothing
@@ -665,12 +796,10 @@ export function createThread({
   function follow() {
     if (!current) return;
     const { kind, id } = current;
-    const topic = kinds[kind].topic(id);
-    // A DM's typing and read frames come on their own topic, never mixed in with messages.
-    const status = kind === 'dm' && live
-      ? { topic: `${topic}/status`, onEvent: event => { if (isOpen(kind, id)) live.handle(event); } }
-      : null;
-    socket.follow(topic, event => handleEvent(kind, id, event), status);
+    const status = kinds[kind].statusTopic && typingLine
+      ? { statusTopic: kinds[kind].statusTopic(id), onStatus: event => handleStatus(kind, id, event) }
+      : undefined;
+    socket.follow(kinds[kind].topic(id), event => handleEvent(kind, id, event), status);
   }
 
   // Called once the socket connects. A conversation opened before then asked for its
@@ -678,7 +807,6 @@ export function createThread({
   function resume() {
     if (!current) return;
     follow();
-    if (current.kind === 'dm') live?.reload();
     if (current.loaded) {
       // Reactions left or taken back while offline come after the messages that were missed.
       const { kind, id } = current;
@@ -701,6 +829,7 @@ export function createThread({
       showFormMessage(text.waitForSave);
       return false;
     }
+    saveDraft();
     const ticket = ++openCount;
     current = { kind, id, loaded: false, catchUp: false };
     unsentFiles = null;
@@ -712,11 +841,12 @@ export function createThread({
     if (kind === 'group') groupFiles?.(id)?.refresh();
     early = [];
     unseenWhileHidden = false;
+    typingLine?.clear();
+    typingSignal?.setTarget({ kind, id });
     setHeading(title, subtitle);
     resetEdit();
+    restoreDraft();
     follow();
-    if (kind === 'dm') live?.open(id);
-    else live?.close();
     log.showEmpty(text.loading);
     load(kind, id, ticket);
     return true;
@@ -740,7 +870,6 @@ export function createThread({
       log.showEmpty(empty.title, empty.hint);
     }
     messages.forEach(message => log.append(message, isMine(kind, message)));
-    live?.refresh();
     // The log skips any early frame whose message the history already drew.
     const waiting = early;
     early = [];
@@ -748,11 +877,7 @@ export function createThread({
     refreshComposer();
     if (current.catchUp) loadNew(kind, id).then(() => loadReactions(kind, id, ticket));
     else loadReactions(kind, id, ticket);
-    // Loaded in a hidden tab, nobody has seen it: onVisibilityChange marks it when the tab shows.
-    if (kind === 'dm') {
-      if (document.visibilityState === 'visible') markRead(id);
-      else unseenWhileHidden = true;
-    }
+    if (kind === 'dm') markRead(id);
     if (current.reveal) log.reveal(current.reveal);
   }
 
@@ -765,11 +890,13 @@ export function createThread({
   }
 
   function close() {
+    saveDraft();
     openCount += 1;
     current = null;
     early = [];
+    typingLine?.clear();
+    typingSignal?.setTarget(null);
     socket.unfollow();
-    live?.close();
     setHeading(text.idleTitle, '');
     log.showEmpty(text.idleTitle, text.idleHint);
     resetEdit();
@@ -790,12 +917,16 @@ export function createThread({
     openCount += 1;
     current = null;
     early = [];
+    typingSignal?.destroy();
+    typingLine?.destroy();
+    if (typingElement && !elements.typing) typingElement.remove();
     socket.unfollow();
-    live?.close();
     document.removeEventListener('visibilitychange', onVisibilityChange);
+    clearTimeout(draftTimer);
     composer?.destroy();
     composerFiles?.destroy();
     commandMenu?.destroy();
+    mentionMenu?.destroy();
     codeBox?.destroy();
     fileActions?.clear();
     // A viewer the page handed in is the page's to keep.
@@ -848,10 +979,6 @@ export function createThread({
       clearImage();
       refreshComposer();
     });
-    // Typing in a loaded DM, not an edit and not an empty box, tells the other person.
-    composer.element.addEventListener('input', () => {
-      if (current?.kind === 'dm' && current.loaded && !editing && !composer.isEmpty()) live?.noteTyping();
-    });
     composer.element.addEventListener('keydown', event => {
       if (event.key === 'Escape' && editing && pending !== 'edit') {
         event.preventDefault();
@@ -859,14 +986,53 @@ export function createThread({
       } else if (event.key === 'Escape' && replyingTo) {
         event.preventDefault();
         clearReply();
+      } else if (event.key === 'ArrowUp' && canEditLast(event)) {
+        // Slack's ↑: in an empty box, edit your last message.
+        const last = log.lastOwnMessage();
+        if (!last) return;
+        event.preventDefault();
+        beginEdit(last);
       }
     });
+    // Others see that you are writing a new message (not an edit), until you clear it or pause.
+    if (typingSignal) {
+      // On the composer's element: the editor's input events bubble to it.
+      composer.element.addEventListener('input', () => {
+        if (current?.loaded && !editing) typingSignal.noteInput(!composer.isEmpty());
+      });
+    }
+    // A draft is kept a moment after the typing stops.
+    if (drafts) {
+      composer.editor.addEventListener('input', () => {
+        clearTimeout(draftTimer);
+        draftTimer = setTimeout(saveDraft, 300);
+      });
+    }
+  }
+
+  function canEditLast(event) {
+    return !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey && !editing && !pending
+      && Boolean(current?.loaded) && composer.isEmpty() && !pendingImage && !codeBox?.hasCode()
+      && !commandMenu?.isOpen() && !mentionMenu?.isOpen();
+  }
+
+  // Runs a slash command by name, as the composer's toolbar buttons do (/code).
+  function runCommand(name) {
+    const command = SlashCommands.ALL.find(each => each.name === name);
+    if (!command || !commands || !current?.loaded || editing) return false;
+    commands.run(command, '');
+    return true;
   }
 
   close();
 
   return {
-    open, close, resume, setHeading, showMessage, destroy, togglePin,
+    open, close, resume, setHeading, showMessage, destroy, togglePin, sendThreadReply, createThreadLog, runCommand,
+    // The thread a message starts (message-log.js's thread()), for the thread panel.
+    thread: parentId => log.thread(parentId),
+    // Opens the @mention menu, as the composer's @ button does.
+    startMention: () => (current?.loaded && mentionMenu ? (mentionMenu.start(), true) : false),
+    focusComposer: () => composer?.focus(),
     current: () => (current ? { kind: current.kind, id: current.id } : null),
     // The open conversation's messages as loaded, oldest first: the Shared panel reads its
     // media, links and pins from them.

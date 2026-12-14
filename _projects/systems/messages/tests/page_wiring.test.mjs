@@ -6,7 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
-const page = read('../navigation/dm.md');
+const page = read('../pages/dm.md');
 const script = read('../js/messages-page.js');
 // assert.match would print the whole file when it fails; this names what is missing.
 const has = (text, pattern, what) => assert.ok(pattern.test(text), what);
@@ -58,4 +58,16 @@ test('the page asks Allowances what to offer, and no shared Messages file names 
     const source = read(`../js/${name}`);
     assert.ok(!/ROLE_MENTOR|isMentor|\.mentor\b/.test(source), `${name} checks for a mentor; ask Allowances instead`);
   }
+});
+
+test('a visitor who isn’t signed in gets the page as a guest, without what needs a real account', () => {
+  has(script, /const guest = signedIn\.person \? null : GuestMode\.forBrowser\(\);/, 'no account opens the page as a guest');
+  has(script, /const api = guest \? guest\.api : springApi;/, 'a guest’s api is the guest one');
+  has(script, /const socket = guest \? guest\.socket : createChatSocket\(/, 'a guest’s socket is the guest one');
+  has(script, /if \(guest\) calls = null;/, 'no calls for a guest');
+  has(script, /if \(!guest\) initNotifyButton\(/, 'no push notifications for a guest');
+  has(script, /onSchedule: guest \? null :/, 'no calendar for a guest');
+  has(script, /if \(!guest\) window\.addEventListener\('dm:unread'/, 'the navbar bell’s Spring counts aren’t a guest’s');
+  has(page, /id="messagesGuestBanner"[^>]*hidden/, 'the guest banner starts hidden');
+  assert.ok(!/id="messagesSignedOut"/.test(page), 'the old signed-out line is gone');
 });

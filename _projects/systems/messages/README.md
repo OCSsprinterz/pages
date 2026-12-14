@@ -8,12 +8,11 @@ same way they reach a direct message.
 
 | File | What it does |
 | --- | --- |
-| `navigation/dm.md` | The page (`/dm`) and its eight dialogs, styled by `sass/` under `.dm`. It fills the window under the site header: `full_width: true` widens the layout, and a few lines of inline script measure the header into `--dm-top` and, on a phone, swap the list for the open conversation. The message list keeps the `chat-*` class names the course chats use, but none of their `.announcement-chat` rules. |
+| `pages/dm.md` | The page (`/dm`), published to `navigation/projects/messages/dm.md`, its thread panel and its nine dialogs, styled by `sass/` under `.dm`. It fills the window under the site header: `full_width: true` widens the layout, and a few lines of inline script measure the header into `--dm-top` and, on a phone, swap the list for the open conversation. The message list keeps the `chat-*` class names the course chats use, but none of their `.announcement-chat` rules. |
 | `navigation/groups-redirect.md`, `navigation/group-dashboard-redirect.md` | `/student/groups/` and `/student/groups/dashboard/` send people to `/dm`. |
 | `js/messages-page.js` | Starts the page: who is signed in, the two lists, opening a conversation, the group header buttons, the keyboard shortcuts, the socket. |
 | `js/conversation-embed.js` | One group chat or direct message inside another page, such as a UI Builder page. See [Embedding a conversation](#embedding-a-conversation). |
 | `js/thread.js` | The open conversation: loads it, follows its socket topic, sends, edits and deletes, and keeps DM read state. An embed's pane can also be read-only, use the host's wording and be destroyed. |
-| `js/live-status.js` | `LiveStatus`, the line between the log and the composer of a direct message: "Grace is typing…" (gone ~6 s after the last signal, or when their message arrives) and "Seen 7:42 PM" under your newest message, pin notes aside ("Seen by Grace, Alan" in a group). Sends your own typing signal, at most every 2.5 s. Drawn with `textContent` only. |
 | `js/message-log.js` | Draws the messages: day dividers, avatars, edit and delete buttons, and the image viewer; the files a message shares come from `file-rows.js`. Also the small text helpers the pane and the embed share. |
 | `js/sidebar.js` | The Groups and Direct messages lists, as `ocs__nav-card` links, each starting with an `ocs__avatar` of the name's initials. |
 | `js/new-chat.js` | The New chat dialog. |
@@ -46,12 +45,20 @@ same way they reach a direct message.
 | `js/code-composer.js` | `CodeComposer`: the code box `/code` and `/gist` open above the composer. |
 | `js/help-dialog.js`, `js/shortcuts.js` | `HelpDialog` and `Shortcuts`: `/help`'s list of every command and key, and the keys themselves. |
 | `js/message-search.js` | The search box in a direct message's header: debounced query for that chat, matches listed under the header with the match marked, and jumping to the one picked. |
-| `js/schedule-model.js` | "Add to calendar" without the page: the plain text of a message, the date and time it mentions (today, Friday, Nov 20, 3pm...), a starting title, and the request Spring's calendar takes. A message is turned into text once, and the description it writes holds no raw `<`, because `/student/calendar` shows a description as HTML. |
+| `js/schedule-model.js` | "Add to calendar" without the page: the plain text of a message, the date and time it mentions (today, Friday, Nov 20, 3pm...), a starting title, and the request Spring's calendar takes. A message is turned into text once, and the description it writes holds no raw `<`, because `/calendar` shows a description as HTML. |
 | `js/schedule-dialog.js` | The dialog opened by the calendar button on a message: title, day and optional time, then saves one event to your own calendar. A reply's `[[reply:...]]` marker is left out of the text (`richText.stripChatMarkers`). |
-| `js/chat-socket.js` | The STOMP-over-SockJS connection to Spring's `/ws-chat`, one for `/dm` and one for each embed. |
+| `js/chat-socket.js` | The STOMP-over-SockJS connection to Spring's `/ws-chat`, one for `/dm` and one for each embed. A DM also follows its status topic (`follow(topic, onEvent, { statusTopic, onStatus })`). The Help Desk reuses it for `/topic/help-desk`. |
+| `js/typing-indicator.js` | `TypingIndicator` (the "Grace is typing…" line under the composer, `role=status`) and `TypingSignal` (tells Spring you started or stopped typing, at most every 3 s, and stops after 5 s idle, on send, on edit and when you leave the conversation). |
 | `js/messages-model.js` | Pure functions: one message shape for DMs and groups, labels, roles. |
 | `js/formation-model.js` | Pure functions: the steps of forming groups. |
 | `sass/` | The `/dm` skin, scoped under `.dm`. File rows, menus and progress bars are the shared grammar (`ocs__file`, `ocs__menu`, `ocs__progress` in `_sass/open-coding/elements/`); `sass/` only places them; `.dm--embed` in `_layout.scss` fits an embed into its host's column. It has no palette or scale of its own: `_tokens.scss` aliases the site's theme tokens and the shared scale in `_sass/open-coding/mixins/_variables.scss`, and no partial holds a literal colour. See [Styling under a user theme](#styling-under-a-user-theme). |
+| `js/guest-store.js`, `js/guest-api.js`, `js/guest-socket.js`, `js/guest-mode.js` | Guest mode: `GuestStore` (the guest's account and every conversation, as one JSON document in localStorage), `GuestApi` (messages-api.js's calls answered from it, in Spring's shapes), `GuestRelay`/`GuestSocket` (chat-socket.js's interface over this tab and, through a BroadcastChannel, the browser's other tabs) and `GuestMode`, which puts them together. See [Guest mode](#guest-mode). |
+| `js/thread-replies.js`, `js/thread-panel.js` | Threads: `ThreadMarker` (the `[[thread:…]]` marker), `ThreadSummary` ("3 replies") and `ThreadPanel`, the thread beside the conversation. See [Threads and the Slack-style extras](#threads-and-the-slack-style-extras). |
+| `js/mentions.js` | `Mentions` (reading the @ being typed, marking `@Name` in a message) and `MentionMenu`, the composer's @ menu. |
+| `js/emoji-shortcodes.js` | `EmojiShortcodes`: `:tada:` → 🎉 in a message's words when it is sent. |
+| `js/local-prefs.js` | What this browser keeps per account: `LocalPrefs`, `Drafts`, `Starred` and `SavedItems`. |
+| `js/saved-panel.js`, `js/workspace-tools.js` | The Saved items dialog, and `WorkspaceTools`: Save for later, the star, Copy link, the account card and the unread count in the tab's title. |
+| `js/jump-latest.js` | `JumpToLatest`: the button over the foot of the log once you scroll up. |
 | `tests/*.test.mjs` | Node tests: the models, the sidebar, the message log, the pane, the embed, the Shared panel and pins, sharing files, GitHub links and cards, the commands and code blocks, the Members dialog, the shared composer's `enterKey` and `destroy()`, `page_wiring.test.mjs` (every id the page script looks up is in `dm.md`), and `module_classes.test.mjs`, which fails if a newer module exports anything but classes. |
 | `tests/fake-dom.mjs` | A small stand-in for the browser DOM that the pane, log, embed and composer tests run on. |
 
@@ -89,11 +96,21 @@ import them by name, like the UI Builder's chat block with `mountGroupChat`.
   before an edit or delete, so the page matches your group messages by your name.
 - **Read state:** opening a DM, or a message arriving while the tab is visible, posts
   `/read` and fires `dm:refresh-unread` for the navbar bell
-  (`assets/js/api/dm-notifications.js`). A DM that loads in a hidden tab is marked read
-  only when the tab shows, since the other person sees a read as "Seen". The bell's
-  `dm:unread` summary keeps the sidebar's DM counts current. Groups have their own counts
+  (`assets/js/api/dm-notifications.js`). The bell's `dm:unread` summary keeps the
+  sidebar's DM counts current. Groups have their own counts
   (`GET /api/groups/chat/unread`): opening a group, or a message arriving while it is
   open, posts `/api/groups/chat/{id}/read` and fires `dm:group-read` for the bell.
+- **Typing indicators:** typing in the composer of a DM or group posts
+  `POST /api/dm/conversations/{id}/typing` or `POST /api/groups/chat/{id}/typing` (Spring
+  names the sender from the session, and sends at most one every 2 s), and emptying the box,
+  sending, five idle seconds or leaving posts `DELETE` on the same route. Others see
+  "Grace is typing…", "Grace and Alan are typing…" or "Several people are typing…" in a small
+  line floating just above the composer, so nothing moves. A DM's frames come on
+  `/topic/dm/{id}/status` (`typing`, `stopped-typing`), a group's on its own topic
+  (`typingStartServer`, `typingStopServer`). A name goes away when that person's message
+  arrives, or after 6 s with no new frame. Guest mode, read-only panes and a conversation
+  that includes a mentor send none (a 403 stops the signal for that chat). The words are the
+  UI Builder's `text.chat.typingOne`, `typingTwo` and `typingMany`.
 - **Calls**, when the site runs Spring and `_config.yml` has `enabled: true` under `calls:`: dm.md
   adds a Call link to the thread header and a line under it, and hands
   `startMessagesPage` the calls system's `CallEntry` as `calls`. Opening a group or DM
@@ -222,6 +239,55 @@ Both work in direct messages and group chats.
   command menu. With a half-written message in the box it opens `/help` instead and leaves
   the message alone.
 
+## Guest mode
+
+A visitor who isn't signed in (Spring answers 401, 403 or 404 to `GET /api/person/get`), or
+who reaches /dm while Spring doesn't answer at all, gets the page as a guest instead of a
+"sign in" line. `messages-page.js` swaps three things, `api`, `socket` and `me`, for
+`GuestMode`'s, and the rest of the page runs unchanged.
+
+- **Who.** A random name ("Guest Otter 4821") with no roles. The tab remembers which guest it
+  is in sessionStorage (falling back to localStorage), so reloading keeps it. **New guest**
+  (the banner and the account card) makes another one in this tab; the first stays in the
+  directory, so two tabs can message each other.
+- **Where.** Everything is one JSON document in localStorage (`ocs-messages-guest:v1`):
+  people, groups, conversations, messages, reactions, read marks and shared files. Every
+  change reads it fresh and writes it back, so the browser's tabs share it, and
+  `GuestRelay` sends each frame to the other tabs through a BroadcastChannel. Nothing is
+  sent to Spring or Flask.
+- **What a guest has.** The Guest Lounge group and a direct message with the OCS Chat
+  Helper, a bot that answers with a tip (in a group, @mentioning it answers in a thread).
+  New chat finds the helper and the browser's other guests; Find or make makes and joins
+  groups. Threads, reactions, pins, replies, saved items, stars, drafts and images work as
+  for an account. In a group a guest can share files up to 512 KB each
+  (`GuestApi.MAX_FILE_BYTES`); localStorage holds only a few megabytes, and a full one fails
+  the send with `guest_storage_full`, which the composer words.
+- **What a guest doesn't have.** Calls, push notifications, Add to calendar, running code,
+  gists, the navbar bell's counts and Form groups: they need an account on Spring.
+
+## Threads and the Slack-style extras
+
+- **Threads.** Reply in thread (the speech bubble on a message) opens the thread panel beside
+  the conversation (over it on a phone). A reply is an ordinary message whose body starts
+  with `[[thread:<message id>]]`, before any reply, files or code marker, so Spring stores it
+  unchanged and everyone sees the same threads. `|channel` (the panel's "Also send to …")
+  shows it in the conversation too, with a line naming its thread. The log keeps other thread
+  replies out of the conversation and draws "N replies · Last reply …" under the message;
+  editing a reply keeps its marker. An embed doesn't show threads: a reply there is drawn in
+  the log with a note that it is one. `thread` is in `chat-reply.js`'s `ANY_MARKER_PATTERN`.
+- **@mentions.** Typing @ offers the conversation's members (`MentionMenu`); the message holds
+  plain `@Name`, which the log marks, yours more strongly.
+- **Emoji shortcodes.** `:fire:`, `:+1:` and the rest of `EmojiShortcodes.TABLE` become emoji
+  when the message is sent; the composer's 🙂 button opens its emoji panel.
+- **Kept in this browser, per account** (`local-prefs.js`, keys `ocs-messages:<uid>:…`):
+  drafts (put back when you return to a conversation; a pencil in the sidebar), starred
+  conversations (listed first, under Starred) and Saved items (Save for later on a message).
+- **Message actions.** Copy link copies `/dm?group=12&message=345`, which opens at that
+  message (in its thread when it is a reply). ↑ in an empty box edits your last message.
+- **The page.** Back-to-back messages from one person within five minutes are grouped
+  (`is-continued`), Jump to latest shows once you scroll up, the tab's title counts the
+  conversations waiting, and each sidebar section folds away (kept in localStorage).
+
 ## Embedding a conversation
 
 `js/conversation-embed.js` shows one conversation inside another page: a group's chat
@@ -339,9 +405,6 @@ Spring:
 - `GET /api/person/get`, `GET /api/people/search?query=`
 - `/api/dm/conversations` (list, start), `/api/dm/conversations/{id}/messages` (read,
   send, edit, delete), `POST /api/dm/conversations/{id}/read`,
-  `POST /api/dm/conversations/{id}/typing` (204; "I'm typing", throttled by Spring, nothing stored),
-  `GET /api/dm/conversations/{id}/read-state` (what everyone else has read:
-  `[{ uid, name, lastReadMessageId, readAt }]`, nulls if nothing; participants only),
   `GET /api/dm/search?q=` (your direct messages only, 2-100 characters, newest 50;
   add `&conversationId=` for one chat, which is what the page does; group chats are
   not searched)
@@ -353,6 +416,7 @@ Spring:
   `POST` and `DELETE /api/groups/{id}/members/{personId}`
 - `/api/groups/chat/{id}/messages` (read, send, edit, delete),
   `GET /api/groups/chat/unread`, `POST /api/groups/chat/{id}/read`
+- Typing: `POST` and `DELETE` `/api/dm/conversations/{id}/typing` and `/api/groups/chat/{id}/typing`
 - Shared files (spring#280): `POST /api/groups/chat/{id}/files` (`{filename, base64Data}`,
   sent with XMLHttpRequest for its progress; 409 when that path is already shared, and 503
   with `Retry-After` when Spring can't check S3 for the path, from spring#281), `GET /api/groups/chat/{id}/files/index` (paths,
@@ -363,10 +427,7 @@ Spring:
   `PUT` or `DELETE` `…/messages/{messageId}/reactions/{reaction}` to add or take back yours, which
   answers `{messageId, reactions}`. Live, a group's topic sends `reactionsServer` frames and a DM's
   sends `type: "reactions"` frames, each with the message's reactions after the change.
-- STOMP over SockJS at `/ws-chat` (port 8589 on localhost): `/topic/dm/{id}` (messages),
-  `/topic/dm/{id}/status` (`typing` and `read` frames, never messages: the page treats every
-  frame on the message topic as a message, so status has its own topic; Spring's
-  `DirectMessageTopicGuard` lets only participants follow either), `/topic/group/{id}`
+- STOMP over SockJS at `/ws-chat` (port 8589 on localhost)
 - Gists: `GET /api/grades/read-gist/{id}` (a gist's card) and `POST /api/grades/create-gist`
   (`{files, description}`, saved with the sender's GitHub Gist connection)
 - `POST /run/java` (`{code}`, answers `{output}`)

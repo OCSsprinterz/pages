@@ -79,35 +79,6 @@
   @include dm-focus-ring(-2px);
 }
 
-// "Grace is typing…" or "Seen 7:42 PM", between the log and the composer. Hidden when empty.
-.dm__live {
-  flex: none;
-  margin: 0;
-  padding: 0 var(--dm-gutter) var(--dm-space-xs);
-  font-size: $text-sm;
-  color: var(--dm-muted);
-
-  &[hidden] {
-    display: none;
-  }
-
-  &.is-typing {
-    font-style: italic;
-    animation: dm-typing-pulse 1.6s ease-in-out infinite;
-  }
-}
-
-@keyframes dm-typing-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.55;
-  }
-}
-
 // A new day: its name between two lines.
 .dm .chat-day {
   display: flex;
@@ -143,7 +114,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 0.75rem;
-  padding: 0.5rem var(--dm-gutter);
+  padding: 0.4rem var(--dm-gutter);
   transition: background-color $transition-fast ease;
   // backwards, not both: a fade kept in effect after it ends leaves each row its own stacking
   // context, and the next row would then cover this row's reaction menu and take its clicks.
@@ -495,14 +466,15 @@
 // message is under the pointer or holds the keyboard, and never taking a line of its own.
 .dm .chat-msg-actions {
   position: absolute;
-  top: -0.7rem;
+  top: -1.1rem;
   right: var(--dm-gutter);
   display: flex;
-  gap: 1px;
-  padding: 2px;
+  gap: 2px;
+  padding: 3px;
   border: 1px solid var(--dm-rule-strong);
-  border-radius: var(--dm-radius);
+  border-radius: $radius-sm;
   background: var(--dm-bg);
+  box-shadow: $shadow-sm;
   opacity: 0;
   pointer-events: none;
   transition: opacity $transition-fast ease;
@@ -516,14 +488,14 @@
 
 .dm .chat-msg-action {
   display: grid;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: var(--dm-icon-button);
+  height: var(--dm-icon-button);
   place-items: center;
   padding: 0;
   border: 0;
   border-radius: var(--dm-radius-sm);
   background: none;
-  font-size: $text-sm;
+  font-size: $text-md;
   color: var(--dm-muted);
   cursor: pointer;
   transition: color $transition-fast ease, background-color $transition-fast ease;
@@ -732,8 +704,7 @@
 @media (prefers-reduced-motion: reduce) {
   .dm .chat-msg,
   .dm .chat-msg.is-found,
-  .dm .chat-empty,
-  .dm__live.is-typing {
+  .dm .chat-empty {
     animation: none;
   }
 

@@ -105,10 +105,9 @@ export function createMessagesApi({
     setDmReaction: (id, messageId, reaction, on) => spring(
       `/api/dm/conversations/${part(id)}/messages/${part(messageId)}/reactions/${part(reaction)}`, on ? 'PUT' : 'DELETE',
     ),
-    // "I'm typing" (Spring throttles it and stores nothing), and what everyone else in the
-    // chat has read so far: [{ uid, name, lastReadMessageId, readAt }], nulls if nothing.
-    dmTyping: id => spring(`/api/dm/conversations/${part(id)}/typing`, 'POST'),
-    dmReadState: id => spring(`/api/dm/conversations/${part(id)}/read-state`),
+    // "I'm typing" (on) or "I stopped" (off). Spring answers 204 and shows it to the others on
+    // the conversation's status topic.
+    setDmTyping: (id, on) => spring(`/api/dm/conversations/${part(id)}/typing`, on ? 'POST' : 'DELETE'),
     // Messages in your own conversations whose text contains the query, newest first.
     // With a conversation id, only that conversation is searched.
     searchDms: (query, conversationId) => spring(
@@ -154,6 +153,9 @@ export function createMessagesApi({
     setGroupReaction: (groupId, messageId, reaction, on) => spring(
       `/api/groups/chat/${part(groupId)}/messages/${part(messageId)}/reactions/${part(reaction)}`, on ? 'PUT' : 'DELETE',
     ),
+    // The same for a group: Spring names you from the session and sends typingStartServer or
+    // typingStopServer on the group's topic.
+    setGroupTyping: (groupId, on) => spring(`/api/groups/chat/${part(groupId)}/typing`, on ? 'POST' : 'DELETE'),
     // Unread counts for group chat, the group-side twin of /api/dm/unread. Groups with
     // nothing unread are absent from unreadByGroup rather than present as zero.
     groupUnread: () => spring('/api/groups/chat/unread'),
