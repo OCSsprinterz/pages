@@ -44,7 +44,8 @@ same way they reach a direct message.
 | `js/code-block.js` | `CodeBlock`: a code block in the log, with Copy, Run and Save as gist. |
 | `js/code-composer.js` | `CodeComposer`: the code box `/code` and `/gist` open above the composer. |
 | `js/help-dialog.js`, `js/shortcuts.js` | `HelpDialog` and `Shortcuts`: `/help`'s list of every command and key, and the keys themselves. |
-| `js/message-search.js` | The search box in a direct message's header: debounced query for that chat, matches listed under the header with the match marked, and jumping to the one picked. |
+| `js/message-search.js` | The search box in the chat's header: debounced query for that chat (Spring for a DM, `searchGroup` for a group), matches listed under the header with the match marked, and jumping to the one picked. |
+| `js/group-search.js` | `GroupSearch`, static: searches the open group's loaded messages in the browser, in the shape Spring's DM search answers. |
 | `js/schedule-model.js` | "Add to calendar" without the page: the plain text of a message, the date and time it mentions (today, Friday, Nov 20, 3pm...), a starting title, and the request Spring's calendar takes. A message is turned into text once, and the description it writes holds no raw `<`, because `/calendar` shows a description as HTML. |
 | `js/schedule-dialog.js` | The dialog opened by the calendar button on a message: title, day and optional time, then saves one event to your own calendar. A reply's `[[reply:...]]` marker is left out of the text (`richText.stripChatMarkers`). |
 | `js/chat-socket.js` | The STOMP-over-SockJS connection to Spring's `/ws-chat`, one for `/dm` and one for each embed. A DM also follows its status topic (`follow(topic, onEvent, { statusTopic, onStatus })`). The Help Desk reuses it for `/topic/help-desk`. |
@@ -299,6 +300,17 @@ who reaches /dm while Spring doesn't answer at all, gets the page as a guest ins
   (`is-continued`), Jump to latest shows once you scroll up, the tab's title counts the
   conversations waiting, and each sidebar section folds away (kept in localStorage).
 
+## Team tools: group search, export, reminders, action items
+
+Four more tools, all in the browser or in chat markers, so Spring and the database are unchanged.
+
+- **Search inside group chats.** The header's search box shows for groups too, and `/search`
+  works in both. A direct message is still searched by Spring (`GET /api/dm/search`). A group's
+  messages are one file in S3 with no query to run, but the open group's whole history is
+  already loaded, so `GroupSearch.search(thread.messages(), query)` searches it in the browser:
+  its words, case ignored, newest 50 first, with no tags, markers,
+  deleted messages or notes. Picking a match scrolls to it, or opens its thread.
+
 ## Embedding a conversation
 
 `js/conversation-embed.js` shows one conversation inside another page: a group's chat
@@ -417,8 +429,8 @@ Spring:
 - `/api/dm/conversations` (list, start), `/api/dm/conversations/{id}/messages` (read,
   send, edit, delete), `POST /api/dm/conversations/{id}/read`,
   `GET /api/dm/search?q=` (your direct messages only, 2-100 characters, newest 50;
-  add `&conversationId=` for one chat, which is what the page does; group chats are
-  not searched)
+  add `&conversationId=` for one chat, which is what the page does; Spring
+  doesn't search group chats, so the page searches a group's loaded messages itself)
 - `POST /api/calendar/add_event` (Add to calendar: `title`, `date`, `description`, `type`, `period`; no
   `individual`, so Spring files the event under whoever is signed in -- a blank one would show it to everyone.
   The calendar keeps a date only, so a time is written into the title and description)

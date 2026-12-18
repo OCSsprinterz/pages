@@ -136,9 +136,9 @@ the open conversation each start with a bar of the same height.
           <small class="dm__thread-subtitle" id="messagesThreadSubtitle"></small>
         </div>
         {%- comment -%}
-          Search inside the open direct message. message-search.js shows it only while a
-          DM is open and enables it once someone is signed in; its matches list in the
-          panel under the header.
+          Search inside the open chat. message-search.js shows it while a DM or group is
+          open: Spring searches a DM, and group-search.js searches a group's loaded messages
+          in the browser. Its matches list in the panel under the header.
         {%- endcomment -%}
         <form class="dm__search" id="messagesSearchForm" role="search" autocomplete="off" hidden>
           <input class="ocs__input" id="messagesSearch" type="search" placeholder="Search this chat" aria-label="Search this chat" disabled>

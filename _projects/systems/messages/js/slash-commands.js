@@ -36,7 +36,7 @@ export class SlashCommands {
     { name: 'links', group: 'chat', icon: 'fa-link', hint: 'Links shared here, GitHub first' },
     { name: 'pinned', group: 'chat', icon: 'fa-thumbtack', hint: 'Pinned messages', keywords: ['pins'] },
     { name: 'members', group: 'chat', icon: 'fa-users', hint: 'See or add members', scope: 'group', keywords: ['people'] },
-    { name: 'search', group: 'chat', icon: 'fa-magnifying-glass', hint: 'Search this chat', scope: 'dm', keywords: ['find'] },
+    { name: 'search', group: 'chat', icon: 'fa-magnifying-glass', hint: 'Search this chat', keywords: ['find'] },
     { name: 'help', group: 'chat', icon: 'fa-circle-question', hint: 'Every command and keyboard shortcut', keywords: ['keys', 'shortcuts'] },
     { name: 'me', group: 'message', icon: 'fa-person-walking', hint: 'Say what you’re doing, in italics', args: 'text' },
     { name: 'shrug', group: 'message', icon: 'fa-face-meh', hint: 'Add ¯\\_(ツ)_/¯ to your message', args: '[text]' },

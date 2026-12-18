@@ -13,6 +13,7 @@ import { GitHubSource } from './github-source.js';
 import { initGroupFormation } from './group-formation.js';
 import { initFindGroup, initMembers } from './group-dialogs.js';
 import { GroupFiles } from './group-files.js';
+import { GroupSearch } from './group-search.js';
 import { GuestMode } from './guest-mode.js';
 import { HelpDialog } from './help-dialog.js';
 import { JumpToLatest } from './jump-latest.js';
@@ -87,10 +88,12 @@ export async function startMessagesPage({ config, richText, push, calls = null }
   const saved = new SavedItems({ prefs });
   const baseTitle = document.title;
   let messageSearch = null; // set once the search box is wired up, below
-  // The search box in the chat header searches the open direct message, so it is told which.
+  // The search box in the chat header searches the open chat, so it is told which. [Team tools]
+  // A group is searched in the browser (group-search.js), a direct message by Spring.
   const syncSearchScope = () => {
-    const open = state.active?.kind === 'dm' ? findItem('dm', state.active.id) : null;
-    messageSearch?.setConversation(open ? open.id : null, open ? conversationLabel(open) : '');
+    const open = state.active ? findItem(state.active.kind, state.active.id) : null;
+    const label = !open ? '' : (state.active.kind === 'group' ? open.name : conversationLabel(open));
+    messageSearch?.setConversation(open ? open.id : null, label, state.active?.kind || 'dm');
   };
   const findItem = (kind, id) => (kind === 'group' ? state.groups : state.conversations).find(item => item.id === id);
 
@@ -553,6 +556,7 @@ export async function startMessagesPage({ config, richText, push, calls = null }
     // The box only searches the open chat, so a match is always in the thread on screen.
     onPick: hit => thread.showMessage(String(hit.id)),
     cleanExcerpt: typeof richText.stripChatMarkers === 'function' ? richText.stripChatMarkers : undefined,
+    searchGroup: query => GroupSearch.search(thread.messages(), query),
     elements: {
       form: byId('messagesSearchForm'), input: byId('messagesSearch'), panel: byId('messagesSearchPanel'),
       status: byId('messagesSearchStatus'), results: byId('messagesSearchResults'),
