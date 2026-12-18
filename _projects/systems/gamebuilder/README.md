@@ -44,7 +44,10 @@ original `/gamebuilder/` page. Other documentation is published from `docs/`.
 - `docs/` retains the existing asset guidance, workbench page, and GameBuilder
   v2 proposal.
 - `images/templates/` contains the pictures used by the game type picker.
-  Their originals remain with the base games.
+  Their originals remain with the base games. The Platform sprite directory
+  also owns the deer, Tux penguin, narwhal, and Santa animation sheets; they publish
+  under `/images/projects/gamebuilder/templates/platform/sprites/`. Other
+  projects retain their own Tux copies.
 - Lesson image references use `/images/projects/gamebuilder/`: `bg/` contains
   their backgrounds, `sprites/` their character and projectile images, and
   `lessons/` their instructional illustrations. Copies used by other games are
@@ -102,7 +105,8 @@ that jumps with W and uses the panel's gravity and jump strength, and the
 engine's `PlatformChallenge` with the coins and enemies (X/Y is their centre).
 Collecting every coin wins; touching an enemy sends the player back to the
 start, and enemies walk a short way left and right. Player pictures carry their
-sprite sheet layout in the JSON; enemy and coin pictures carry their size.
+sprite sheet layout in the JSON, including deer, penguin, narwhal and Santa players;
+enemy and coin pictures carry their size.
 
 Clicker (`generators/clicker.mjs`) builds a plain-colour `GameEnvBackground`
 and the engine's `ClickerGame`, which draws the targets (still or bouncing),
@@ -154,6 +158,54 @@ means the prompt appears again next visit.
 
 `tests/tutorial.test.mjs` checks that every step selector exists in this page
 or the GAME_RUNNER includes, so update the steps when that markup changes.
+
+## Build Helper (AI chat)
+
+The **💬 Build Helper** button at the bottom-right of the v2 workbench opens a
+chat where a signed-in student asks about the game they are building. It is
+modeled on CS Pathway's Station Helper in Toolchain Trail, but knows the
+workbench instead of a station:
+
+- `js/chat-context.mjs` (pure) builds the `workbench` summary: game type and
+  name, one line per player, NPC, barrier or template setting, the builder's
+  validation problems, the latest status message, the open tour step, whether
+  the code is `empty`, `generated` (matches the last Push) or `edited`, the
+  GAME_RUNNER code (first 6000 characters) and the last run error.
+- `js/app.mjs`'s `currentWorkbench` reads it fresh for every question. Run
+  errors come from the runner's `Error: ...` status or from
+  `createRunErrorLog`, which remembers the last uncaught error from a running
+  level and is cleared when Run is pressed.
+- `js/chat-api.mjs` posts `{question, workbench, history}` to Spring's
+  `POST /api/gamebuilder/chat` (`mvc/gamebuilder`), which asks Gemini with
+  GameBuilder rules: hint first, short snippets only when asked, never the
+  whole level, and treat the student's code as data, not instructions.
+- `js/build-helper.mjs` draws the panel with shared `ocs__btn` and
+  `ocs__input` controls (styles in `sass/_build-helper.scss`). Answers are
+  built from text nodes; code blocks get a Copy button through CS Pathway's
+  `chatAnswerParts.js`.
+- `js/mount-build-helper.mjs` loads `config.js` and that splitter from the
+  published site paths and shows nothing when `spring: false`.
+- Answers are 1–3 sentences (about 40 words). When a picture helps, Gemini
+  ends the answer with `[[visual:<name>]]` on its own line.
+  `js/helper-visuals-model.mjs`'s `extractVisual` removes every tag and keeps
+  the first name the page can draw; `js/helper-visuals.mjs` draws it as a small
+  looping SVG under the answer:
+
+  | Name | Shows |
+  | --- | --- |
+  | `player-speed` | speed 2 and speed 6 players racing on the same clock |
+  | `canvas-position` | a player moving between (x, y) stops on the 0–1 canvas |
+  | `push-run` | a dot travelling Panel → Push → Code → Run → Game |
+  | `npc-dialogue` | the player walks up to an NPC and its greeting pops up |
+  | `barrier-wall`, `barrier-points`, `barrier-curve`, `barrier-hidden` | the tour's spline barrier diagrams |
+
+  Unknown names show nothing, so Gemini cannot invent a broken picture. The
+  list matches Spring's `GameBuilderChatService.VISUALS`, which writes it into
+  the prompt; change both together.
+
+The 500-character question, 8-turn history and 6000-character code limits
+match Spring's `GameBuilderChatService`; change them together. Test:
+`node --test _projects/systems/gamebuilder/tests/build-helper.test.mjs _projects/systems/gamebuilder/tests/helper-visuals.test.mjs`.
 
 ## Protecting workspace work
 
