@@ -92,9 +92,15 @@ export function createThread({
   // conversation (local-prefs.js), and @mentions of mentionPeople().
   threads = false, onOpenThread = null, onThreadActivity = () => {}, onSaveMessage = null, isMessageSaved = null,
   onCopyLink = null, drafts = null, mentionPeople = null,
+  // [Team tools] messageMenu(message, where) gives a message's More menu items (/dm's Make task and
+  // Remind me); where is 'log' or 'thread' (the thread panel). Without it there is no More button.
+  messageMenu = null,
   // The page of a call a record in the chat says started (message-log.js), or null: /dm passes
   // the calls system's link when calls are on.
   callLink = null,
+  // [Team tools] onTaskToggle(task, done) checks a task off or opens it again (action-items.js);
+  // without it a task's checkbox only shows.
+  onTaskToggle = null,
 }) {
   if (emptyState !== null && (typeof emptyState !== 'object' || typeof emptyState.title !== 'string')) {
     throw new TypeError('createThread: emptyState must be null or { title, hint }');
@@ -192,6 +198,8 @@ export function createThread({
     isSaved: isMessageSaved,
     onCopyLink,
     mentionNames: mentionPeople ? () => [...mentionPeople().map(person => person?.name), me.name] : null,
+    moreItems: readOnly || !messageMenu ? null : message => messageMenu(message, 'log'),
+    onTaskToggle: readOnly ? null : onTaskToggle,
   };
   const log = createMessageLog(elements.messages, logOptions);
 
@@ -214,6 +222,7 @@ export function createThread({
       onSave: logOptions.onSave ? message => logOptions.onSave(own(message)) : null,
       isSaved: isMessageSaved ? message => isMessageSaved(own(message)) : null,
       onCopyLink: onCopyLink ? message => onCopyLink(own(message)) : null,
+      moreItems: logOptions.moreItems ? message => messageMenu(own(message), 'thread') : null,
     });
   }
   // Pasted images go where the Image control's would, so only where that control exists.
@@ -640,6 +649,13 @@ export function createThread({
   // so everyone in the conversation sees the same pins.
   async function togglePin(message, pinned) {
     if (!current?.loaded || !message?.id) return false;
+    return sendNote(pinned ? Conversation.unpinMarker(message.id) : Conversation.pinMarker(message.id), text.pinFailed);
+  }
+
+  // Sends a message that is only a marker (a pin, or a task change from action-items.js) to the
+  // open conversation, and shows it. Resolves whether it went; a failure says `failedText`.
+  async function sendNote(body, failedText = text.sendFailed) {
+    if (!current?.loaded || readOnly) return false;
     if (pending) {
       showFormMessage(text.waitForSave);
       return false;
@@ -647,15 +663,14 @@ export function createThread({
     const { kind, id } = current;
     showFormMessage('');
     try {
-      const body = pinned ? Conversation.unpinMarker(message.id) : Conversation.pinMarker(message.id);
       const saved = await kinds[kind].send(id, body, null);
       if (destroyed || !isOpen(kind, id)) return true;
       showSaved(kind, id, saved);
       if (!socket.isConnected()) loadNew(kind, id);
       return true;
     } catch (error) {
-      console.warn('Messages: could not change the pin', error);
-      if (!destroyed && isOpen(kind, id)) showFormMessage(text.pinFailed);
+      console.warn('Messages: could not send the note', error);
+      if (!destroyed && isOpen(kind, id)) showFormMessage(failedText);
       return false;
     }
   }
@@ -1030,7 +1045,7 @@ export function createThread({
   close();
 
   return {
-    open, close, resume, setHeading, showMessage, destroy, togglePin, sendThreadReply, createThreadLog, runCommand,
+    open, close, resume, setHeading, showMessage, destroy, togglePin, sendNote, sendThreadReply, createThreadLog, runCommand,
     // The thread a message starts (message-log.js's thread()), for the thread panel.
     thread: parentId => log.thread(parentId),
     // Opens the @mention menu, as the composer's @ button does.

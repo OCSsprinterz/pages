@@ -1,17 +1,20 @@
-// Search inside the open direct message: a box in the chat's header, like Discord. Typing
-// asks Spring's /api/dm/search for that conversation, and the matches list under the
-// header. Picking one hands it to onPick, which scrolls the chat to that message.
+// Search inside the open chat: a box in the chat's header, like Discord. In a direct message,
+// typing asks Spring's /api/dm/search for that conversation; in a group, searchGroup(query)
+// searches the group's loaded messages in the browser (group-search.js). The matches list
+// under the header. Picking one hands it to onPick, which scrolls the chat to that message.
 //
 // The page tells this module which chat is open through the returned setConversation(id,
-// label); with no direct message open (nothing, or a group) the box is hidden.
+// label, kind); with nothing open (or a group when there is no searchGroup) the box is hidden.
 import { dayLabel, highlightParts, MAX_SEARCH_RESULTS, MIN_SEARCH_LENGTH } from './messages-model.js';
 
 // cleanExcerpt takes markup-free chat markers (a reply's [[reply:...]]) out of an excerpt.
-export function initMessageSearch({ elements, api, me, onPick, debounceMs = 250, cleanExcerpt = text => text }) {
+export function initMessageSearch({
+  elements, api, me, onPick, debounceMs = 250, cleanExcerpt = text => text, searchGroup = null,
+}) {
   const { form, input, panel, status, results } = elements;
   let timer = null;
   let ticket = 0; // a newer query makes an older search that is still loading stop
-  let chat = null; // { id, label } of the open direct message, or null
+  let chat = null; // { id, label, kind } of the open chat, or null
 
   const showPanel = on => { panel.hidden = !on; };
 
@@ -24,7 +27,7 @@ export function initMessageSearch({ elements, api, me, onPick, debounceMs = 250,
   }
 
   function who(hit) {
-    return hit.senderUid === me.uid ? 'You' : (hit.senderName || hit.senderUid || 'Unknown');
+    return hit.isSelf || hit.senderUid === me.uid ? 'You' : (hit.senderName || hit.senderUid || 'Unknown');
   }
 
   // The excerpt is plain text from Spring; the matches are wrapped in <mark> here.
@@ -71,7 +74,7 @@ export function initMessageSearch({ elements, api, me, onPick, debounceMs = 250,
   async function search(query, conversation) {
     const mine = ticket;
     try {
-      const hits = await api.searchDms(query, conversation.id) || [];
+      const hits = (conversation.kind === 'group' ? await searchGroup(query) : await api.searchDms(query, conversation.id)) || [];
       if (mine !== ticket) return;
       results.replaceChildren(...hits.map(hit => row(hit, query)));
       status.textContent = countLine(hits.length, query);
@@ -106,11 +109,13 @@ export function initMessageSearch({ elements, api, me, onPick, debounceMs = 250,
     timer = setTimeout(() => search(query, conversation), wait);
   }
 
-  // Called when the open conversation changes (id null for a group or nothing). A
-  // different chat starts with an empty box: what was typed was about the last one.
-  function setConversation(id, label) {
-    const changed = (chat?.id ?? null) !== (id ?? null);
-    chat = id == null ? null : { id, label };
+  // Called when the open conversation changes (id null for nothing). A different chat starts
+  // with an empty box: what was typed was about the last one. A group is searched only when the
+  // page gave searchGroup.
+  function setConversation(id, label, kind = 'dm') {
+    const searchable = id != null && (kind === 'dm' || (kind === 'group' && typeof searchGroup === 'function'));
+    const changed = (chat?.id ?? null) !== (searchable ? id : null) || (chat?.kind ?? null) !== (searchable ? kind : null);
+    chat = searchable ? { id, label, kind } : null;
     form.hidden = !chat;
     if (changed) {
       input.value = '';

@@ -10,6 +10,7 @@ import { CodeBlocks } from './code-model.js';
 import { Conversation } from './conversation-model.js';
 import { FileRows } from './file-rows.js';
 import { FilesMarker } from './files-model.js';
+import { TaskList, TaskMarker, TaskViews } from './action-items.js';
 import { Mentions } from './mentions.js';
 import { dayKey, dayLabel, initialsFor, pfpSrc, tintFor } from './messages-model.js';
 import { PopupMenu } from './popup-menu.js';
@@ -152,11 +153,16 @@ function splitReply(richText, body) {
 // and when it ends, and the log draws each as a one-line note. callLink(record), when given,
 // is the URL of a started call's page (null for none), shown as a Join call button until the
 // record of that call's end arrives.
+// moreItems(message), when given, adds a More actions (⋯) button last in a message's action bar;
+// it returns PopupMenu items, asked for as the menu opens (/dm's Make task and Remind me).
+// Tasks ([[task:…]], action-items.js) are always drawn: each change as a one-line note, and the
+// message as a task with a checkbox, which works when onTaskToggle(task, done) is given.
 export function createMessageLog(element, {
   richText, me, onEdit, onDelete, onReply = null, onSchedule = null, readOnly = false, texts = {}, formatBody = null,
   onFile = null, thumbnail = null, linkCards = null, runCode = null, saveGist = null, onPin = null, onReact = null,
   onChange = () => {}, threads = false, onOpenThread = null, onThreadActivity = () => {}, onSave = null, isSaved = null,
-  onCopyLink = null, mentionNames = null, callLink = null,
+  onCopyLink = null, mentionNames = null, callLink = null, moreItems = null, moreLabel = 'More actions',
+  onTaskToggle = null,
 }) {
   if (formatBody !== null && typeof formatBody !== 'function') {
     throw new TypeError('createMessageLog: formatBody must be a function or null');
@@ -165,9 +171,12 @@ export function createMessageLog(element, {
   const messages = new Map();
   const keyById = new Map(); // a message's id → its key, for its pin mark
   let pinnedIds = new Set();
+  let taskIds = new Set(); // ids of the messages that are tasks now (action-items.js)
+  let taskTargets = new Set(); // ids any task note points at, so a message loaded after its note is drawn as one
   let lastDay = null;
   const fileRows = new FileRows({ onFile, thumbnail, text });
   const pickers = new Map(); // a message's key → its React button's menu
+  const moreMenus = new Map(); // a message's key → its More actions menu
   const chipRows = new Map(); // a message's key → its ReactionChips
   const reacting = new Set(); // keys of messages whose reaction is saving
   const repliesByParent = new Map(); // a thread's parent id → the keys of its replies, oldest first
@@ -175,7 +184,7 @@ export function createMessageLog(element, {
   let lastRow = null; // { senderKey, isSelf, when } of the message drawn last, for grouping
 
   // A pin or call note: a line of the log's own, with no actions, that editing doesn't change.
-  const isNote = stored => Boolean(stored?.pinNote || stored?.callNote);
+  const isNote = stored => Boolean(stored?.pinNote || stored?.callNote || stored?.taskNote);
 
   const rowFor = key => element.querySelector(`[data-key="${CSS.escape(key)}"]`);
   const isNearBottom = () => element.scrollHeight - element.scrollTop - element.clientHeight < 40;
@@ -183,6 +192,8 @@ export function createMessageLog(element, {
   function destroyPickers() {
     pickers.forEach(picker => picker.destroy());
     pickers.clear();
+    moreMenus.forEach(menu => menu.destroy());
+    moreMenus.clear();
     chipRows.clear();
     reacting.clear();
   }
@@ -193,6 +204,8 @@ export function createMessageLog(element, {
     messages.clear();
     keyById.clear();
     pinnedIds = new Set();
+    taskIds = new Set();
+    taskTargets = new Set();
     lastDay = null;
     lastRow = null;
     repliesByParent.clear();
@@ -486,6 +499,14 @@ export function createMessageLog(element, {
     return picker;
   }
 
+  // The More actions menu: whatever moreItems(message) offers for the message as it opens.
+  function moreMenu(key, button, container) {
+    const menu = new PopupMenu({ button, container, label: moreLabel, items: () => moreItems(messages.get(key)) || [] });
+    button.addEventListener('click', () => placePicker(menu, container));
+    button.addEventListener('keydown', () => placePicker(menu, container));
+    return menu;
+  }
+
   // The menu opens under the action bar, but near the foot of the log it would be cut off
   // there (a phone shows only a few messages), so it opens above when that has more room.
   function placePicker(picker, actions) {
@@ -666,6 +687,56 @@ export function createMessageLog(element, {
     element.appendChild(row);
   }
 
+  // ── Tasks (action-items.js) ───────────────────────────────────────────────────────────
+  // A task change is a one-line note: who did what, and the message's words as a link to it.
+  function appendTaskNote(message, change, isSelf) {
+    lastRow = null;
+    messages.set(message.key, { ...messages.get(message.key), isSelf, taskNote: change });
+    taskTargets.add(change.id);
+    const row = document.createElement('div');
+    row.className = 'chat-task-note';
+    row.dataset.key = message.key;
+    const line = document.createElement('p');
+    line.className = 'chat-system';
+    const glyph = document.createElement('i');
+    glyph.className = change.action === 'done' ? 'fas fa-square-check' : 'fas fa-list-check';
+    glyph.setAttribute('aria-hidden', 'true');
+    line.append(glyph, ` ${TaskList.noteText(change, isSelf ? text.you : message.senderName)} `);
+    const targetKey = keyById.get(change.id);
+    const target = targetKey === undefined ? null : messages.get(targetKey);
+    const words = target && !target.deleted ? Conversation.plainText(splitReply(richText, target.body).html) : '';
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.className = 'chat-system-link';
+    jump.textContent = words ? (words.length > 90 ? `${words.slice(0, 89)}…` : words) : text.aMessage;
+    jump.addEventListener('click', () => {
+      const key = keyById.get(change.id);
+      if (key !== undefined) reveal(key);
+    });
+    line.appendChild(jump);
+    row.appendChild(line);
+    element.appendChild(row);
+  }
+
+  // Draws each task's checkbox under its message, and takes it off a message that is no longer
+  // one. Tasks are few, so every one is drawn again.
+  function refreshTasks() {
+    const tasks = TaskList.current([...messages.values()]);
+    const now = new Set(tasks.map(task => String(task.message.id)));
+    new Set([...taskIds, ...now]).forEach(id => {
+      const key = keyById.get(id);
+      const main = key === undefined ? null : rowFor(key)?.querySelector('.chat-msg-main');
+      main?.querySelector('.chat-task')?.remove();
+      const task = tasks.find(each => String(each.message.id) === id);
+      if (!main || !task) return;
+      const chip = TaskViews.chip(task, { onToggle: readOnly ? null : onTaskToggle, you: me?.name || '' });
+      const next = main.querySelector('.chat-thread-summary') || main.querySelector('.chat-reactions') || main.querySelector('.chat-msg-actions');
+      if (next) main.insertBefore(chip, next);
+      else main.appendChild(chip);
+    });
+    taskIds = now;
+  }
+
   // ── Threads ────────────────────────────────────────────────────────────────────────
   const repliesFor = parentId => [...(repliesByParent.get(String(parentId)) || [])].map(key => messages.get(key)).filter(Boolean);
 
@@ -806,6 +877,15 @@ export function createMessageLog(element, {
       onChange();
       return;
     }
+    // A task change, like a pin, is a note; an edited one is only text.
+    const taskChange = message.deleted || message.edited ? null : TaskMarker.extract(stored.body);
+    if (taskChange) {
+      appendTaskNote(message, taskChange, isSelf);
+      refreshTasks();
+      if (stickToBottom) element.scrollTop = element.scrollHeight;
+      onChange();
+      return;
+    }
     if (message.id !== undefined && message.id !== null) keyById.set(String(message.id), message.key);
 
     const row = document.createElement('div');
@@ -930,18 +1010,26 @@ export function createMessageLog(element, {
           actionButton('fa-trash', text.deleteMessage, button => onDelete(messages.get(message.key), button)),
         );
       }
+      // More actions (⋯) comes last; its items are asked for as it opens (moreItems).
+      const moreButton = moreItems && !isNote(stored) ? actionButton('fa-ellipsis', moreLabel, null) : null;
+      if (moreButton) {
+        moreButton.dataset.action = 'more';
+        buttons.push(moreButton);
+      }
       if (buttons.length) {
         const actions = document.createElement('div');
         actions.className = 'chat-msg-actions';
         actions.append(...buttons);
         main.appendChild(actions);
         if (reactButton) pickers.set(message.key, reactionPicker(message.key, reactButton, actions));
+        if (moreButton) moreMenus.set(message.key, moreMenu(message.key, moreButton, actions));
       }
     }
 
     row.append(avatarFor(message, isSelf), main);
     element.appendChild(row);
     if (message.id !== undefined && message.id !== null && pinnedIds.has(String(message.id))) showPinned(String(message.id));
+    if (message.id !== undefined && message.id !== null && taskTargets.has(String(message.id))) refreshTasks();
     if (message.id !== undefined && message.id !== null && repliesByParent.has(String(message.id))) refreshThreadSummary(String(message.id));
     if (stored.threadOf) {
       refreshThreadSummary(stored.threadOf);
@@ -977,6 +1065,7 @@ export function createMessageLog(element, {
       stored.deleted = true;
       rowFor(key)?.remove();
       refreshPins();
+      if (stored.taskNote) refreshTasks();
       onChange();
       return;
     }
@@ -990,12 +1079,16 @@ export function createMessageLog(element, {
     // A deleted message takes no reactions: its menu goes (and stops listening), its chips too.
     pickers.get(key)?.destroy();
     pickers.delete(key);
+    moreMenus.get(key)?.destroy();
+    moreMenus.delete(key);
     chipRows.delete(key);
     refreshPins(); // a deleted message is no longer pinned
+    if (stored && taskIds.has(String(stored.id))) refreshTasks(); // nor a task
     const row = rowFor(key);
     if (!row) return;
     showDeleted(row.querySelector('.chat-msg-body'));
     row.querySelector('.chat-reactions')?.remove();
+    row.querySelector('.chat-task')?.remove();
     row.querySelector('.chat-reply-quote')?.remove();
     row.querySelector('.chat-code')?.remove();
     row.querySelector('.chat-files')?.remove();

@@ -19,9 +19,10 @@ export const REPLY_EXCERPT_LENGTH = 90;
 const REPLY_PATTERN = /^\s*\[\[reply:([^|\]]*)\|([^|\]]*)\|([^\]]*)\]\]\s*/;
 // Chat markers, which never belong in a quoted excerpt or a search result. /dm adds
 // [[files:…]] (shared files), [[code:…]] (a code block), [[pin:…]]/[[unpin:…]] (pins) and
-// [[thread:…]] (a reply in a thread, thread-replies.js); Spring writes [[call:…]] (a call's
-// start or end, call-record.js).
-const ANY_MARKER_PATTERN = /\[\[(?:reply|event|lesson|files|code|pin|unpin|thread|call):[^\]]*\]\]/g;
+// [[thread:…]] (a reply in a thread, thread-replies.js) and [[task:…]], [[taskdone:…]] and
+// [[taskopen:…]] (action items, action-items.js); Spring writes [[call:…]] (a call's start or end,
+// call-record.js).
+const ANY_MARKER_PATTERN = /\[\[(?:reply|event|lesson|files|code|pin|unpin|thread|call|task|taskdone|taskopen):[^\]]*\]\]/g;
 const ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ' };
 
 function safeDecode(value) {

@@ -59,6 +59,8 @@ the open conversation each start with a bar of the same height.
     <button type="button" class="ocs__btn small" id="messagesBannerNewGuest">New guest</button>
   </div>
   <p class="dm__notice" id="messagesNotice" role="status"></p>
+  {%- comment -%} Reminders as they come due (js/reminders.js): Open goes to the message, Done forgets it. {%- endcomment -%}
+  <div class="dm__reminders" id="messagesReminders" aria-live="polite" hidden></div>
 
   <div class="dm__shell">
 
@@ -136,9 +138,9 @@ the open conversation each start with a bar of the same height.
           <small class="dm__thread-subtitle" id="messagesThreadSubtitle"></small>
         </div>
         {%- comment -%}
-          Search inside the open direct message. message-search.js shows it only while a
-          DM is open and enables it once someone is signed in; its matches list in the
-          panel under the header.
+          Search inside the open chat. message-search.js shows it while a DM or group is
+          open: Spring searches a DM, and group-search.js searches a group's loaded messages
+          in the browser. Its matches list in the panel under the header.
         {%- endcomment -%}
         <form class="dm__search" id="messagesSearchForm" role="search" autocomplete="off" hidden>
           <input class="ocs__input" id="messagesSearch" type="search" placeholder="Search this chat" aria-label="Search this chat" disabled>
@@ -149,6 +151,7 @@ the open conversation each start with a bar of the same height.
         <div class="dm__thread-actions hidden" id="messagesGroupActions">
           <button type="button" class="dm__action" id="messagesMembers"><i class="fas fa-user-group" aria-hidden="true"></i> Members</button>
           <button type="button" class="dm__action" id="messagesSharedButton" title="Files, media, links and pins"><i class="fas fa-folder-open" aria-hidden="true"></i> Shared</button>
+          <button type="button" class="dm__action" id="messagesExport" title="Download this chat as a Markdown file"><i class="fas fa-file-arrow-down" aria-hidden="true"></i> Export</button>
           <button type="button" class="dm__action" id="messagesLeaveGroup"><i class="fas fa-right-from-bracket" aria-hidden="true"></i> Leave</button>
         </div>
       </header>
@@ -245,6 +248,7 @@ the open conversation each start with a bar of the same height.
           <h2 class="dm__thread-title" id="messagesThreadPanelTitle">Thread</h2>
           <small class="dm__thread-subtitle" id="messagesThreadPanelSubtitle"></small>
         </div>
+        <button type="button" class="dm__icon-btn" id="messagesThreadPanelExport" aria-label="Download this thread as Markdown" title="Download this thread as Markdown"><i class="fas fa-file-arrow-down" aria-hidden="true"></i></button>
         <button type="button" class="dm__icon-btn" id="messagesThreadPanelClose" aria-label="Close thread" title="Close thread (Esc)"><i class="fas fa-xmark" aria-hidden="true"></i></button>
       </header>
       <div class="dm__log dm__side-log" id="messagesThreadPanelLog" role="log" aria-live="polite" tabindex="0"></div>
@@ -286,6 +290,28 @@ the open conversation each start with a bar of the same height.
       <div class="ocs__modal-actions">
         <button type="button" class="ocs__btn" data-close>Cancel</button>
         <button type="submit" class="ocs__btn accent fill" id="newChatStart" disabled>Start chat</button>
+      </div>
+    </form>
+  </div>
+
+  {%- comment -%}
+    Make task (js/action-items.js), from a message's More menu: who it is for, or nobody yet.
+  {%- endcomment -%}
+  <div class="ocs__modal hidden" id="taskDialog" role="dialog" aria-modal="true" aria-labelledby="taskTitle" aria-describedby="taskPreview">
+    <form class="ocs__modal-card ocs__stack" id="taskForm" autocomplete="off">
+      <div class="ocs__modal-header">
+        <h3 class="ocs__modal-title" id="taskTitle"><i class="fas fa-list-check" aria-hidden="true"></i> Task</h3>
+        <button type="button" class="ocs__btn small" data-close aria-label="Close">&times;</button>
+      </div>
+      <p class="ocs__text dm__task-preview" id="taskPreview"></p>
+      <div class="ocs__field">
+        <label class="ocs__label" for="taskAssignee">For</label>
+        <select class="ocs__input" id="taskAssignee" data-focus></select>
+      </div>
+      <p class="ocs__text" id="taskStatus" role="status"></p>
+      <div class="ocs__modal-actions">
+        <button type="button" class="ocs__btn" data-close>Cancel</button>
+        <button type="submit" class="ocs__btn accent fill" id="taskSave">Make task</button>
       </div>
     </form>
   </div>
@@ -442,6 +468,7 @@ the open conversation each start with a bar of the same height.
         <div class="ocs__tabs-panel hidden" id="conversationPanelMedia"></div>
         <div class="ocs__tabs-panel hidden" id="conversationPanelLinks"></div>
         <div class="ocs__tabs-panel hidden" id="conversationPanelPinned"></div>
+        <div class="ocs__tabs-panel hidden" id="conversationPanelTasks"></div>
       </div>
       <p class="ocs__text" id="conversationPanelStatus" role="status"></p>
     </div>

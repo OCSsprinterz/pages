@@ -2,10 +2,13 @@
 // one sidebar, the open conversation beside them, and the group dialogs. The page hands
 // in config.js and rich-text.js, which it imports with {{ site.baseurl }}, so the modules
 // here only import each other, with ./ paths.
+import { MessageTasks, TaskDialog, TaskList, TaskViews } from './action-items.js';
 import { Allowances } from './allowances.js';
 import { createChatSocket } from './chat-socket.js';
 import { ConversationPanel } from './conversation-panel.js';
+import { ChatExport } from './chat-export.js';
 import { initDeleteGroup } from './delete-group.js';
+import { saveBlob } from './dialogs.js';
 import { FileActions } from './file-actions.js';
 import { FileViewer } from './file-viewer.js';
 import { GitHubCards } from './github-cards.js';
@@ -13,11 +16,13 @@ import { GitHubSource } from './github-source.js';
 import { initGroupFormation } from './group-formation.js';
 import { initFindGroup, initMembers } from './group-dialogs.js';
 import { GroupFiles } from './group-files.js';
+import { GroupSearch } from './group-search.js';
 import { GuestMode } from './guest-mode.js';
 import { HelpDialog } from './help-dialog.js';
 import { JumpToLatest } from './jump-latest.js';
 import { Drafts, LocalPrefs, SavedItems, Starred } from './local-prefs.js';
 import { initMessageSearch } from './message-search.js';
+import { MessageReminders, ReminderAlerts, Reminders } from './reminders.js';
 import { createMessagesApi } from './messages-api.js';
 import {
   canFormGroups, conversationLabel, groupSubtitle, isClassGroup, isCourseChannel, sortGroups,
@@ -85,12 +90,15 @@ export async function startMessagesPage({ config, richText, push, calls = null }
   const drafts = new Drafts({ prefs });
   const starred = new Starred({ prefs });
   const saved = new SavedItems({ prefs });
+  const reminders = new Reminders({ prefs }); // [Team tools] reminders.js
   const baseTitle = document.title;
   let messageSearch = null; // set once the search box is wired up, below
-  // The search box in the chat header searches the open direct message, so it is told which.
+  // The search box in the chat header searches the open chat, so it is told which. [Team tools]
+  // A group is searched in the browser (group-search.js), a direct message by Spring.
   const syncSearchScope = () => {
-    const open = state.active?.kind === 'dm' ? findItem('dm', state.active.id) : null;
-    messageSearch?.setConversation(open ? open.id : null, open ? conversationLabel(open) : '');
+    const open = state.active ? findItem(state.active.kind, state.active.id) : null;
+    const label = !open ? '' : (state.active.kind === 'group' ? open.name : conversationLabel(open));
+    messageSearch?.setConversation(open ? open.id : null, label, state.active?.kind || 'dm');
   };
   const findItem = (kind, id) => (kind === 'group' ? state.groups : state.conversations).find(item => item.id === id);
 
@@ -152,6 +160,8 @@ export async function startMessagesPage({ config, richText, push, calls = null }
   let threadPanel = null; // made once the thread exists (it draws the thread's messages)
   let jump = null; // the Jump to latest button, made with the thread
   let tools = null; // Save for later, the star and Copy link, made once the thread exists
+  let messageReminders = null; // [Team tools] Remind me's menu items (reminders.js), made once the thread exists
+  let tasks = null; // [Team tools] action items (action-items.js), made once the thread exists
   // The people an @mention can name: a group's members, or a direct message's participants.
   const peopleInOpen = () => {
     const item = state.active ? findItem(state.active.kind, state.active.id) : null;
@@ -186,12 +196,19 @@ export async function startMessagesPage({ config, richText, push, calls = null }
     onCopyLink: message => tools?.copyLink(message) ?? false,
     drafts,
     mentionPeople: peopleInOpen,
+    // [Team tools] A message's More (⋯) menu: Make task (or Reassign and Check off), then Remind me.
+    messageMenu: (message, where) => (message?.id && !message.deleted && !message.pinNote && !message.callNote && !message.taskNote
+      ? [...(tasks?.itemsFor(message, where) || []), ...(messageReminders?.itemsFor(message) || [])]
+      : []),
+    // [Team tools] A task's checkbox, under its message and in the Tasks tab; anyone can check it off.
+    onTaskToggle: (task, done) => tasks?.toggle(task, done),
     runCode: (language, code) => api.runCode(language, code),
     // /dm sits at the site's root, so Profile is beside it, base path and all (a fork's /repo).
     profileUrl: new URL('profile', window.location.href).pathname,
     // The slash commands that open something on the page rather than in the composer.
     onCommand: name => {
       if (['files', 'media', 'links', 'pinned'].includes(name)) openPanel({ tab: name });
+      else if (name === 'tasks') openPanel({ tab: 'tasks' }); // [Team tools]
       else if (name === 'members') byId('messagesMembers').click();
       else if (name === 'search') byId('messagesSearch').focus();
       else if (name === 'help') help.open(byId('messagesForm'));
@@ -265,6 +282,49 @@ export async function startMessagesPage({ config, richText, push, calls = null }
     onStarChange: () => render(),
   });
 
+  // [Team tools] Action items: Make task in the More menu, a checkbox under the message, and the Tasks tab.
+  const wordsOf = message => (typeof richText.replyExcerpt === 'function' ? richText.replyExcerpt(message?.body || '', 140) : '');
+  const messageWords = messageId => wordsOf(thread.messages().find(message => String(message.id) === String(messageId)));
+  tasks = new MessageTasks({
+    messages: () => thread.messages(),
+    send: body => thread.sendNote(body, 'Could not change the task. Try again.'),
+    words: wordsOf,
+    notify: text => { notice.textContent = text; },
+    dialog: new TaskDialog({
+      elements: {
+        dialog: byId('taskDialog'), form: byId('taskForm'), preview: byId('taskPreview'), assignee: byId('taskAssignee'),
+        status: byId('taskStatus'), save: byId('taskSave'),
+      },
+      send: body => thread.sendNote(body, 'Could not save the task. Try again.'),
+      people: () => [...peopleInOpen(), me].map(person => ({ uid: person?.uid, name: person?.name, label: person?.uid === me.uid ? `${me.name} (you)` : person?.name })),
+    }),
+  });
+
+  // [Team tools] Remind me: set from a message's More menu, shown above the conversations while
+  // /dm is open.
+  const goToMessage = (kind, id, messageId) => {
+    if (!openConversation(kind, id)) return false;
+    page?.setAttribute('data-dm-view', 'thread');
+    thread.showMessage(String(messageId));
+    return true;
+  };
+  new ReminderAlerts({
+    host: byId('messagesReminders'),
+    reminders,
+    openMessage: (kind, id, messageId) => {
+      if (!goToMessage(kind, id, messageId)) notice.textContent = 'That conversation isn’t in your list any more.';
+    },
+    notify: ReminderAlerts.desktopNotifier(),
+  }).check();
+  messageReminders = new MessageReminders({
+    reminders,
+    active: () => state.active,
+    conversationName: openName,
+    myName: me.name,
+    excerpt: message => (typeof richText.replyExcerpt === 'function' ? richText.replyExcerpt(message.body, 200) : ''),
+    onChange: text => { notice.textContent = text; },
+  });
+
   // The composer's own buttons, beside Attach: @, emoji and a code block.
   byId('messagesMentionButton').addEventListener('click', () => thread.startMention());
   byId('messagesCodeButton').addEventListener('click', () => thread.runCommand('code'));
@@ -292,9 +352,25 @@ export async function startMessagesPage({ config, richText, push, calls = null }
       panels: {
         files: byId('conversationPanelFiles'), media: byId('conversationPanelMedia'),
         links: byId('conversationPanelLinks'), pinned: byId('conversationPanelPinned'),
+        tasks: byId('conversationPanelTasks'),
       },
     },
     thread,
+    // [Team tools] The Tasks tab: open tasks first, each with its checkbox and Show in the chat.
+    extraTabs: [{
+      name: 'tasks',
+      icon: 'fa-list-check',
+      label: 'Tasks',
+      render: (host, messages) => TaskViews.renderTab(host, TaskList.current(messages), {
+        words: wordsOf,
+        you: me.name,
+        onToggle: (task, done) => tasks.toggle(task, done),
+        onShow: message => {
+          byId('conversationPanel').querySelector('[data-close]')?.click();
+          thread.showMessage(message.key);
+        },
+      }),
+    }],
     groupFilesFor: groupFiles,
     viewer,
     makeFileActions: ({ filesFor, notify }) => new FileActions({ filesFor, viewer, notify }),
@@ -493,6 +569,22 @@ export async function startMessagesPage({ config, richText, push, calls = null }
     if (group) members.open(group, event.currentTarget);
   });
   byId('messagesSharedButton').addEventListener('click', event => openPanel({}, event.currentTarget));
+  // [Team tools] Export downloads the open chat, or the open thread, as Markdown (chat-export.js),
+  // from the messages already loaded.
+  const exportMarkdown = (title, messages) => {
+    const markdown = ChatExport.toMarkdown({
+      title, messages, richText,
+      noteFor: message => (message.taskNote ? `${TaskList.noteText(message.taskNote, message.isSelf ? 'You' : message.senderName)} ${messageWords(message.taskNote.id)}` : null),
+    });
+    saveBlob(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }), ChatExport.fileName(title));
+  };
+  byId('messagesExport').addEventListener('click', () => {
+    if (state.active) exportMarkdown(openName(), thread.messages());
+  });
+  byId('messagesThreadPanelExport').addEventListener('click', () => {
+    const { parent, replies } = thread.thread(threadPanel.parentId());
+    if (parent) exportMarkdown(`Thread in ${openName()}`, [parent, ...replies]);
+  });
   byId('messagesLeaveGroup').addEventListener('click', async () => {
     const group = openGroup();
     if (!group || !window.confirm(`Leave ${group.name}? ${Allowances.rejoinNote(allowed)}`)) return;
@@ -553,6 +645,7 @@ export async function startMessagesPage({ config, richText, push, calls = null }
     // The box only searches the open chat, so a match is always in the thread on screen.
     onPick: hit => thread.showMessage(String(hit.id)),
     cleanExcerpt: typeof richText.stripChatMarkers === 'function' ? richText.stripChatMarkers : undefined,
+    searchGroup: query => GroupSearch.search(thread.messages(), query),
     elements: {
       form: byId('messagesSearchForm'), input: byId('messagesSearch'), panel: byId('messagesSearchPanel'),
       status: byId('messagesSearchStatus'), results: byId('messagesSearchResults'),

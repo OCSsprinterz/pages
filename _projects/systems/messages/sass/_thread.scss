@@ -6,9 +6,12 @@
 // height as the bar over the list, so the line under both runs straight across.
 .dm__thread-head {
   display: flex;
+  // A crowded bar (star, search, Call, Shared, Export) wraps its buttons onto a second
+  // line rather than squeezing the conversation's name to nothing.
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--dm-space-md);
+  gap: var(--dm-space-xs) var(--dm-space-md);
   flex: none;
   min-height: var(--dm-bar);
   padding: var(--dm-space-xs) var(--dm-gutter);
@@ -16,8 +19,25 @@
 }
 
 .dm__thread-heading {
-  min-width: 0;
-  flex: 1;
+  // At least room for a name; the rest of the bar wraps below when it can't fit beside it.
+  min-width: min(100%, 12rem);
+  flex: 1 1 12rem;
+}
+
+// The search box goes last: beside the buttons when the bar is wide enough, otherwise on a
+// line of its own under them, as wide as the bar. The name and the buttons keep the first line.
+.dm__thread-head .dm__search {
+  order: 1;
+  width: auto;
+  min-width: min(100%, 12rem);
+  flex: 1 1 14rem;
+}
+
+// A group's buttons (Members, Shared, Export, Leave) wrap among themselves before the name has
+// to give way.
+.dm__thread-head .dm__thread-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .dm__thread-title {
@@ -578,6 +598,33 @@
   white-space: nowrap;
 }
 
+// The More (⋯) menu (moreItems in message-log.js) shares the action bar with React, so the rules above
+// reach it too. It is the grammar's ordinary list, an icon and a name on each line, not the
+// emoji row: React's menu is the horizontal one, so everything else gets the list back.
+.dm .chat-msg-actions .ocs__menu:not([aria-orientation='horizontal']) {
+  flex-direction: column;
+  min-width: 15rem;
+}
+
+.dm .chat-msg-actions .ocs__menu:not([aria-orientation='horizontal']) .ocs__menu-item {
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  width: 100%;
+  padding: var(--dm-space-xs) var(--dm-space-sm);
+}
+
+.dm .chat-msg-actions .ocs__menu:not([aria-orientation='horizontal']) .ocs__menu-icon {
+  font-size: $text-md;
+}
+
+.dm .chat-msg-actions .ocs__menu:not([aria-orientation='horizontal']) .ocs__menu-name {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  white-space: normal;
+}
+
 // The row holding an open menu (focus is in it) sits above the rows after it. The bar fades
 // in and out, and while its opacity is under 1 it is a layer of its own, so without this the
 // next message would cover the menu and take its clicks.
@@ -781,4 +828,40 @@
   font-size: $text-sm;
   font-style: normal;
   color: var(--dm-muted);
+}
+
+// ── Action items (js/action-items.js) ───────────────────────────────────────────────
+// A task's checkbox under its message: a quiet pill, in the accent once done.
+.dm .chat-task {
+  margin: 0.25rem 0 0.15rem;
+}
+
+.dm .chat-task-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--dm-rule-strong);
+  border-radius: $radius-pill;
+  background: transparent;
+  font-family: var(--dm-font);
+  font-size: $text-xs;
+  font-weight: 600;
+  color: var(--dm-ink);
+  cursor: pointer;
+
+  &[aria-checked='true'] {
+    border-color: var(--dm-accent);
+    background: var(--dm-selected);
+  }
+
+  &[aria-checked='true'] i {
+    color: var(--dm-accent);
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+
+  @include dm-focus-ring;
 }

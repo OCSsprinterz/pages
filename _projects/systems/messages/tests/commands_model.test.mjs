@@ -18,7 +18,7 @@ test('"/" alone lists every command for the conversation, grouped in order', () 
   const group = SlashCommands.match('/', { kind: 'group' });
   assert.deepEqual(group.map(g => g.id), ['share', 'github', 'chat', 'message']);
   assert.ok(names(group).includes('folder'));
-  assert.ok(!names(group).includes('search'), 'search is a direct message’s');
+  assert.ok(names(group).includes('search'), 'a group is searched too (group-search.js)');
   const dm = SlashCommands.match('/', { kind: 'dm' });
   assert.ok(!names(dm).includes('folder'), 'files are a group’s');
   assert.ok(names(dm).includes('search'));

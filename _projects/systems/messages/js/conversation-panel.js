@@ -78,6 +78,8 @@ export class ConversationPanel {
   #filesTab;
   #groupFilesFor;
   #tabButtons = new Map();
+  #tabs = TABS; // the four tabs, then any extraTabs
+  #extraTabs = []; // [Team tools] { name, icon, label, render(host, messages) → count }
 
   /**
    * Builds the tab bar and the Files tab; the panel stays closed.
@@ -92,14 +94,19 @@ export class ConversationPanel {
    * @param {object} options.viewer the FileViewer a picture from the chat opens in
    * @param {Function|null} options.onShare opens the composer's Attach (the Files tab's Share files)
    * @param {object} options.texts wording over TEXTS
+   * @param {Array<object>} [options.extraTabs] more tabs after Pinned, each { name, icon, label,
+   *   render(host, messages) } where render draws the tab from the loaded messages and returns its
+   *   count; its panel is elements.panels[name] (the Tasks tab, action-items.js)
    */
-  constructor({ elements, thread, groupFilesFor, makeFileActions, viewer, onShare = null, texts = {} }) {
+  constructor({ elements, thread, groupFilesFor, makeFileActions, viewer, onShare = null, texts = {}, extraTabs = [] }) {
     const text = { ...ConversationPanel.TEXTS, ...texts };
     this.#elements = elements;
     this.#thread = thread;
     this.#viewer = viewer;
     this.#text = text;
     this.#groupFilesFor = groupFilesFor;
+    this.#extraTabs = extraTabs;
+    this.#tabs = [...TABS, ...extraTabs.map(tab => tab.name)];
     this.#dialog = createDialog(elements.dialog, {
       onClose: () => {
         this.#filesTab.hide();
@@ -117,17 +124,18 @@ export class ConversationPanel {
 
     // The tab bar, in the grammar's tabs (elements/tabs): `active` with the two tokens the
     // grammar colours, and role="tab" with aria-selected for assistive technology.
-    TABS.forEach(name => {
+    this.#tabs.forEach(name => {
+      const extra = this.#extraTabs.find(tab => tab.name === name);
       const item = el('li');
       const control = el('button', 'ocs__tabs-btn');
       control.type = 'button';
       control.setAttribute('role', 'tab');
       control.id = `messagesPanelTab-${name}`;
       control.setAttribute('aria-controls', elements.panels[name].id);
-      control.append(icon(TAB_ICONS[name]), ` ${text[name]}`);
+      control.append(icon(extra ? extra.icon : TAB_ICONS[name]), ` ${extra ? extra.label : text[name]}`);
       control.addEventListener('click', () => this.#select(name));
       control.addEventListener('keydown', event => {
-        const visible = TABS.filter(other => !this.#tabButtons.get(other).item.hidden);
+        const visible = this.#tabs.filter(other => !this.#tabButtons.get(other).item.hidden);
         const at = visible.indexOf(name);
         const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
         if (!step) return;
@@ -203,7 +211,8 @@ export class ConversationPanel {
 
   #counted(name, count) {
     const { control } = this.#tabButtons.get(name);
-    control.replaceChildren(icon(TAB_ICONS[name]), ` ${this.#text[name]}`);
+    const extra = this.#extraTabs.find(tab => tab.name === name);
+    control.replaceChildren(icon(extra ? extra.icon : TAB_ICONS[name]), ` ${extra ? extra.label : this.#text[name]}`);
     if (count) control.append(' ', el('b', 'dm__tab-count', String(count)));
   }
 
@@ -353,5 +362,6 @@ export class ConversationPanel {
     this.#renderMedia(messages);
     this.#renderLinks(messages);
     this.#renderPinned(messages);
+    this.#extraTabs.forEach(tab => this.#counted(tab.name, tab.render(this.#elements.panels[tab.name], messages)));
   }
 }
