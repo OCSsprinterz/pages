@@ -152,11 +152,13 @@ function splitReply(richText, body) {
 // and when it ends, and the log draws each as a one-line note. callLink(record), when given,
 // is the URL of a started call's page (null for none), shown as a Join call button until the
 // record of that call's end arrives.
+// moreItems(message), when given, adds a More actions (⋯) button last in a message's action bar;
+// it returns PopupMenu items, asked for as the menu opens (/dm's Make task and Remind me).
 export function createMessageLog(element, {
   richText, me, onEdit, onDelete, onReply = null, onSchedule = null, readOnly = false, texts = {}, formatBody = null,
   onFile = null, thumbnail = null, linkCards = null, runCode = null, saveGist = null, onPin = null, onReact = null,
   onChange = () => {}, threads = false, onOpenThread = null, onThreadActivity = () => {}, onSave = null, isSaved = null,
-  onCopyLink = null, mentionNames = null, callLink = null,
+  onCopyLink = null, mentionNames = null, callLink = null, moreItems = null, moreLabel = 'More actions',
 }) {
   if (formatBody !== null && typeof formatBody !== 'function') {
     throw new TypeError('createMessageLog: formatBody must be a function or null');
@@ -168,6 +170,7 @@ export function createMessageLog(element, {
   let lastDay = null;
   const fileRows = new FileRows({ onFile, thumbnail, text });
   const pickers = new Map(); // a message's key → its React button's menu
+  const moreMenus = new Map(); // a message's key → its More actions menu
   const chipRows = new Map(); // a message's key → its ReactionChips
   const reacting = new Set(); // keys of messages whose reaction is saving
   const repliesByParent = new Map(); // a thread's parent id → the keys of its replies, oldest first
@@ -183,6 +186,8 @@ export function createMessageLog(element, {
   function destroyPickers() {
     pickers.forEach(picker => picker.destroy());
     pickers.clear();
+    moreMenus.forEach(menu => menu.destroy());
+    moreMenus.clear();
     chipRows.clear();
     reacting.clear();
   }
@@ -484,6 +489,14 @@ export function createMessageLog(element, {
     button.addEventListener('click', () => placePicker(picker, container));
     button.addEventListener('keydown', () => placePicker(picker, container));
     return picker;
+  }
+
+  // The More actions menu: whatever moreItems(message) offers for the message as it opens.
+  function moreMenu(key, button, container) {
+    const menu = new PopupMenu({ button, container, label: moreLabel, items: () => moreItems(messages.get(key)) || [] });
+    button.addEventListener('click', () => placePicker(menu, container));
+    button.addEventListener('keydown', () => placePicker(menu, container));
+    return menu;
   }
 
   // The menu opens under the action bar, but near the foot of the log it would be cut off
@@ -930,12 +943,19 @@ export function createMessageLog(element, {
           actionButton('fa-trash', text.deleteMessage, button => onDelete(messages.get(message.key), button)),
         );
       }
+      // More actions (⋯) comes last; its items are asked for as it opens (moreItems).
+      const moreButton = moreItems && !isNote(stored) ? actionButton('fa-ellipsis', moreLabel, null) : null;
+      if (moreButton) {
+        moreButton.dataset.action = 'more';
+        buttons.push(moreButton);
+      }
       if (buttons.length) {
         const actions = document.createElement('div');
         actions.className = 'chat-msg-actions';
         actions.append(...buttons);
         main.appendChild(actions);
         if (reactButton) pickers.set(message.key, reactionPicker(message.key, reactButton, actions));
+        if (moreButton) moreMenus.set(message.key, moreMenu(message.key, moreButton, actions));
       }
     }
 
@@ -990,6 +1010,8 @@ export function createMessageLog(element, {
     // A deleted message takes no reactions: its menu goes (and stops listening), its chips too.
     pickers.get(key)?.destroy();
     pickers.delete(key);
+    moreMenus.get(key)?.destroy();
+    moreMenus.delete(key);
     chipRows.delete(key);
     refreshPins(); // a deleted message is no longer pinned
     const row = rowFor(key);

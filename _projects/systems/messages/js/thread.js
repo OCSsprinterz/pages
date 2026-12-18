@@ -92,6 +92,9 @@ export function createThread({
   // conversation (local-prefs.js), and @mentions of mentionPeople().
   threads = false, onOpenThread = null, onThreadActivity = () => {}, onSaveMessage = null, isMessageSaved = null,
   onCopyLink = null, drafts = null, mentionPeople = null,
+  // [Team tools] messageMenu(message, where) gives a message's More menu items (/dm's Make task and
+  // Remind me); where is 'log' or 'thread' (the thread panel). Without it there is no More button.
+  messageMenu = null,
   // The page of a call a record in the chat says started (message-log.js), or null: /dm passes
   // the calls system's link when calls are on.
   callLink = null,
@@ -192,6 +195,7 @@ export function createThread({
     isSaved: isMessageSaved,
     onCopyLink,
     mentionNames: mentionPeople ? () => [...mentionPeople().map(person => person?.name), me.name] : null,
+    moreItems: readOnly || !messageMenu ? null : message => messageMenu(message, 'log'),
   };
   const log = createMessageLog(elements.messages, logOptions);
 
@@ -214,6 +218,7 @@ export function createThread({
       onSave: logOptions.onSave ? message => logOptions.onSave(own(message)) : null,
       isSaved: isMessageSaved ? message => isMessageSaved(own(message)) : null,
       onCopyLink: onCopyLink ? message => onCopyLink(own(message)) : null,
+      moreItems: logOptions.moreItems ? message => messageMenu(own(message), 'thread') : null,
     });
   }
   // Pasted images go where the Image control's would, so only where that control exists.

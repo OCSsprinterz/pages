@@ -224,3 +224,25 @@
     display: flex;
   }
 }
+
+// /dm sets `full_width: true`, which base.html turns into the `capstone-page` class on <main>.
+// The rules that make that class full width live in Capstone's stylesheet, and Capstone isn't in
+// `make dev`, so /dm came out as a narrow column locally. The same three rules here (identical
+// values, so no other page changes) keep /dm full width whichever projects are built.
+.capstone-page {
+  width: 100% !important;
+  max-width: none !important;
+}
+
+.capstone-page > .wrapper {
+  width: 100% !important;
+  max-width: none !important;
+  padding-left: 2rem !important;
+  padding-right: 2rem !important;
+  margin: 0 auto !important;
+}
+
+.capstone-page .opencs_root {
+  width: 100% !important;
+  max-width: none !important;
+}
