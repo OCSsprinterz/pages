@@ -46,6 +46,7 @@ same way they reach a direct message.
 | `js/help-dialog.js`, `js/shortcuts.js` | `HelpDialog` and `Shortcuts`: `/help`'s list of every command and key, and the keys themselves. |
 | `js/message-search.js` | The search box in the chat's header: debounced query for that chat (Spring for a DM, `searchGroup` for a group), matches listed under the header with the match marked, and jumping to the one picked. |
 | `js/group-search.js` | `GroupSearch`, static: searches the open group's loaded messages in the browser, in the shape Spring's DM search answers. |
+| `js/chat-export.js` | `ChatExport`, static: a conversation or a thread as Markdown (`toMarkdown`), a message's HTML and markers as Markdown, and the file's name. |
 | `js/schedule-model.js` | "Add to calendar" without the page: the plain text of a message, the date and time it mentions (today, Friday, Nov 20, 3pm...), a starting title, and the request Spring's calendar takes. A message is turned into text once, and the description it writes holds no raw `<`, because `/calendar` shows a description as HTML. |
 | `js/schedule-dialog.js` | The dialog opened by the calendar button on a message: title, day and optional time, then saves one event to your own calendar. A reply's `[[reply:...]]` marker is left out of the text (`richText.stripChatMarkers`). |
 | `js/chat-socket.js` | The STOMP-over-SockJS connection to Spring's `/ws-chat`, one for `/dm` and one for each embed. A DM also follows its status topic (`follow(topic, onEvent, { statusTopic, onStatus })`). The Help Desk reuses it for `/topic/help-desk`. |
@@ -310,6 +311,16 @@ Four more tools, all in the browser or in chat markers, so Spring and the databa
   already loaded, so `GroupSearch.search(thread.messages(), query)` searches it in the browser:
   its words, case ignored, newest 50 first, with no tags, markers,
   deleted messages or notes. Picking a match scrolls to it, or opens its thread.
+- **Export as Markdown.** Export in the chat's header downloads the open conversation as a
+  `.md` file (`team-turing-2026-12-17.md`), and the download icon in the thread panel's header
+  downloads that thread. It reads the loaded messages, so it asks nothing of Spring. The file
+  has the chat's name, a heading for each day, and each message's name and time. Bold, italics,
+  strike-through, links and lists become Markdown. A reply becomes a quote line, a code block a
+  fenced block, and shared files a list. Reactions are written as
+  counts. Pins, calls and tasks are one-line notes, and thread replies are quoted under the
+  message they answer. An image is written as `[image]`, since it is stored inside the message.
+  Text keeps its `&lt;` entities and Markdown characters are escaped, so nothing a message says
+  becomes HTML or formatting it didn't have. Only `http`, `https` and `mailto` links stay links.
 
 ## Embedding a conversation
 

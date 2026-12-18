@@ -149,6 +149,7 @@ the open conversation each start with a bar of the same height.
         <div class="dm__thread-actions hidden" id="messagesGroupActions">
           <button type="button" class="dm__action" id="messagesMembers"><i class="fas fa-user-group" aria-hidden="true"></i> Members</button>
           <button type="button" class="dm__action" id="messagesSharedButton" title="Files, media, links and pins"><i class="fas fa-folder-open" aria-hidden="true"></i> Shared</button>
+          <button type="button" class="dm__action" id="messagesExport" title="Download this chat as a Markdown file"><i class="fas fa-file-arrow-down" aria-hidden="true"></i> Export</button>
           <button type="button" class="dm__action" id="messagesLeaveGroup"><i class="fas fa-right-from-bracket" aria-hidden="true"></i> Leave</button>
         </div>
       </header>
@@ -245,6 +246,7 @@ the open conversation each start with a bar of the same height.
           <h2 class="dm__thread-title" id="messagesThreadPanelTitle">Thread</h2>
           <small class="dm__thread-subtitle" id="messagesThreadPanelSubtitle"></small>
         </div>
+        <button type="button" class="dm__icon-btn" id="messagesThreadPanelExport" aria-label="Download this thread as Markdown" title="Download this thread as Markdown"><i class="fas fa-file-arrow-down" aria-hidden="true"></i></button>
         <button type="button" class="dm__icon-btn" id="messagesThreadPanelClose" aria-label="Close thread" title="Close thread (Esc)"><i class="fas fa-xmark" aria-hidden="true"></i></button>
       </header>
       <div class="dm__log dm__side-log" id="messagesThreadPanelLog" role="log" aria-live="polite" tabindex="0"></div>

@@ -5,7 +5,9 @@
 import { Allowances } from './allowances.js';
 import { createChatSocket } from './chat-socket.js';
 import { ConversationPanel } from './conversation-panel.js';
+import { ChatExport } from './chat-export.js';
 import { initDeleteGroup } from './delete-group.js';
+import { saveBlob } from './dialogs.js';
 import { FileActions } from './file-actions.js';
 import { FileViewer } from './file-viewer.js';
 import { GitHubCards } from './github-cards.js';
@@ -496,6 +498,19 @@ export async function startMessagesPage({ config, richText, push, calls = null }
     if (group) members.open(group, event.currentTarget);
   });
   byId('messagesSharedButton').addEventListener('click', event => openPanel({}, event.currentTarget));
+  // [Team tools] Export downloads the open chat, or the open thread, as Markdown (chat-export.js),
+  // from the messages already loaded.
+  const exportMarkdown = (title, messages) => {
+    const markdown = ChatExport.toMarkdown({ title, messages, richText });
+    saveBlob(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }), ChatExport.fileName(title));
+  };
+  byId('messagesExport').addEventListener('click', () => {
+    if (state.active) exportMarkdown(openName(), thread.messages());
+  });
+  byId('messagesThreadPanelExport').addEventListener('click', () => {
+    const { parent, replies } = thread.thread(threadPanel.parentId());
+    if (parent) exportMarkdown(`Thread in ${openName()}`, [parent, ...replies]);
+  });
   byId('messagesLeaveGroup').addEventListener('click', async () => {
     const group = openGroup();
     if (!group || !window.confirm(`Leave ${group.name}? ${Allowances.rejoinNote(allowed)}`)) return;
