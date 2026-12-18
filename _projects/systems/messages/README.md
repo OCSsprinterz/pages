@@ -48,6 +48,7 @@ same way they reach a direct message.
 | `js/group-search.js` | `GroupSearch`, static: searches the open group's loaded messages in the browser, in the shape Spring's DM search answers. |
 | `js/chat-export.js` | `ChatExport`, static: a conversation or a thread as Markdown (`toMarkdown`), a message's HTML and markers as Markdown, and the file's name. |
 | `js/reminders.js` | Remind me: `Reminders` (kept per account in this browser), `ReminderTimes` (the three choices), `MessageReminders` (the More menu's items) and `ReminderAlerts` (due reminders with Open and Done, and a desktop notification). |
+| `js/action-items.js` | Action items: `TaskMarker` (the task markers), `TaskList` (the tasks a conversation holds now), `TaskViews` (a task's checkbox and the Tasks tab), `TaskDialog` (Make task) and `MessageTasks` (the More menu's task items). |
 | `js/schedule-model.js` | "Add to calendar" without the page: the plain text of a message, the date and time it mentions (today, Friday, Nov 20, 3pm...), a starting title, and the request Spring's calendar takes. A message is turned into text once, and the description it writes holds no raw `<`, because `/calendar` shows a description as HTML. |
 | `js/schedule-dialog.js` | The dialog opened by the calendar button on a message: title, day and optional time, then saves one event to your own calendar. A reply's `[[reply:...]]` marker is left out of the text (`richText.stripChatMarkers`). |
 | `js/chat-socket.js` | The STOMP-over-SockJS connection to Spring's `/ws-chat`, one for `/dm` and one for each embed. A DM also follows its status topic (`follow(topic, onEvent, { statusTopic, onStatus })`). The Help Desk reuses it for `/topic/help-desk`. |
@@ -305,6 +306,11 @@ who reaches /dm while Spring doesn't answer at all, gets the page as a guest ins
 ## Team tools: group search, export, reminders, action items
 
 Four more tools, all in the browser or in chat markers, so Spring and the database are unchanged.
+All four are in the page's own modules, and Akhil's modules only gain small hooks marked
+`[Team tools]`.
+Remind me and the task choices are in each message's **More** (⋯) button, last in its action
+bar: `createThread`'s `messageMenu(message, where)` gives the items as the menu opens, and the
+log's `moreItems` draws it. An embed passes no `messageMenu`, so it has no More button.
 
 - **Search inside group chats.** The header's search box shows for groups too, and `/search`
   works in both. A direct message is still searched by Spring (`GET /api/dm/search`). A group's
@@ -333,6 +339,22 @@ Four more tools, all in the browser or in chat markers, so Spring and the databa
   Reminders fire only while /dm is open. The rest of the site doesn't know which account the
   browser's reminders belong to, and on a shared computer it could show one student another's
   reminder. One that came due while /dm was closed shows the next time it opens.
+- **Action items.** More → Make task turns a message into a task, for someone in the chat or
+  nobody yet. Once it is one, the menu has Reassign task and Check off task (or Open task again).
+  Like a pin, each change is a message whose whole body is a marker, so everyone in the chat sees
+  the same tasks and Spring stores nothing new:
+  `[[task:<message id>|<assignee uid>|<assignee name>]]` (made or reassigned; the uid and name
+  `%XX`-escaped like the code marker), `[[taskdone:<message id>]]` and
+  `[[taskopen:<message id>]]`. Changes are replayed in order (`TaskList.current`). Anyone in
+  the chat can check a task off, and the task then says who did. A deleted or edited change
+  counts for nothing, and deleting the message, or the note that made the task, takes the task
+  away. The log draws each change as a one-line note ("Ada made a task for Grace:" and the
+  message's words, which jump to it) and the message with a checkbox ("Task for Grace", or "Done
+  by Bo"). The Shared panel's Tasks tab (`/tasks`) lists open tasks and then done ones, each with
+  its checkbox and Show in the chat. The tab is added through `ConversationPanel`'s `extraTabs`.
+  Marker messages go through `thread.sendNote(body)`, which pins now use too. `task`,
+  `taskdone` and `taskopen` are in `ANY_MARKER_PATTERN`. Like pins, a change counts as a new
+  message for unread counts, and a DM's push notification shows the marker until spring#314.
 
 ## Embedding a conversation
 

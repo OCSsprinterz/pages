@@ -829,3 +829,39 @@
   font-style: normal;
   color: var(--dm-muted);
 }
+
+// ── Action items (js/action-items.js) ───────────────────────────────────────────────
+// A task's checkbox under its message: a quiet pill, in the accent once done.
+.dm .chat-task {
+  margin: 0.25rem 0 0.15rem;
+}
+
+.dm .chat-task-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--dm-rule-strong);
+  border-radius: $radius-pill;
+  background: transparent;
+  font-family: var(--dm-font);
+  font-size: $text-xs;
+  font-weight: 600;
+  color: var(--dm-ink);
+  cursor: pointer;
+
+  &[aria-checked='true'] {
+    border-color: var(--dm-accent);
+    background: var(--dm-selected);
+  }
+
+  &[aria-checked='true'] i {
+    color: var(--dm-accent);
+  }
+
+  &:disabled {
+    cursor: default;
+  }
+
+  @include dm-focus-ring;
+}

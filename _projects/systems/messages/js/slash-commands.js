@@ -35,6 +35,7 @@ export class SlashCommands {
     { name: 'media', group: 'chat', icon: 'fa-photo-film', hint: 'Images and videos shared here', keywords: ['photos', 'images', 'videos', 'gallery'] },
     { name: 'links', group: 'chat', icon: 'fa-link', hint: 'Links shared here, GitHub first' },
     { name: 'pinned', group: 'chat', icon: 'fa-thumbtack', hint: 'Pinned messages', keywords: ['pins'] },
+    { name: 'tasks', group: 'chat', icon: 'fa-list-check', hint: 'Tasks in this chat', keywords: ['todo', 'action items'] },
     { name: 'members', group: 'chat', icon: 'fa-users', hint: 'See or add members', scope: 'group', keywords: ['people'] },
     { name: 'search', group: 'chat', icon: 'fa-magnifying-glass', hint: 'Search this chat', keywords: ['find'] },
     { name: 'help', group: 'chat', icon: 'fa-circle-question', hint: 'Every command and keyboard shortcut', keywords: ['keys', 'shortcuts'] },

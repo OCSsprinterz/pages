@@ -609,3 +609,19 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+// The message a task is made from, at the top of the Make task dialog.
+.dm .dm__task-preview {
+  margin: 0;
+  padding: var(--dm-space-xs) var(--dm-space-sm);
+  border-left: 3px solid var(--dm-accent);
+  font-size: $text-sm;
+  overflow-wrap: anywhere;
+}
+
+// A done task in the Tasks tab reads quieter than the open ones.
+.dm .dm__task-row.is-done .ocs__file-name {
+  text-decoration: line-through;
+
+  @include dm-quiet;
+}
