@@ -575,3 +575,37 @@
   color: var(--dm-ink);
   overflow-wrap: anywhere;
 }
+
+// ── Reminders (js/reminders.js) ──────────────────────────────────────────────────────
+// Due reminders sit under the page's notice, each a row with the accent on its edge.
+.dm .dm__reminders {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--dm-space-xs);
+  padding: var(--dm-space-sm) var(--dm-gutter);
+  border-bottom: 1px solid var(--dm-rule);
+  background: var(--dm-surface);
+}
+
+.dm .dm__reminder {
+  display: flex;
+  align-items: center;
+  gap: var(--dm-space-sm);
+  padding-left: var(--dm-space-sm);
+  border-left: 3px solid var(--dm-accent);
+
+  > i {
+    color: var(--dm-accent);
+  }
+}
+
+.dm .dm__reminder-text {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  font-size: $text-sm;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

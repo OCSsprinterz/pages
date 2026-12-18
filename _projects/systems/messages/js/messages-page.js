@@ -21,6 +21,7 @@ import { HelpDialog } from './help-dialog.js';
 import { JumpToLatest } from './jump-latest.js';
 import { Drafts, LocalPrefs, SavedItems, Starred } from './local-prefs.js';
 import { initMessageSearch } from './message-search.js';
+import { MessageReminders, ReminderAlerts, Reminders } from './reminders.js';
 import { createMessagesApi } from './messages-api.js';
 import {
   canFormGroups, conversationLabel, groupSubtitle, isClassGroup, isCourseChannel, sortGroups,
@@ -88,6 +89,7 @@ export async function startMessagesPage({ config, richText, push, calls = null }
   const drafts = new Drafts({ prefs });
   const starred = new Starred({ prefs });
   const saved = new SavedItems({ prefs });
+  const reminders = new Reminders({ prefs }); // [Team tools] reminders.js
   const baseTitle = document.title;
   let messageSearch = null; // set once the search box is wired up, below
   // The search box in the chat header searches the open chat, so it is told which. [Team tools]
@@ -157,6 +159,7 @@ export async function startMessagesPage({ config, richText, push, calls = null }
   let threadPanel = null; // made once the thread exists (it draws the thread's messages)
   let jump = null; // the Jump to latest button, made with the thread
   let tools = null; // Save for later, the star and Copy link, made once the thread exists
+  let messageReminders = null; // [Team tools] Remind me's menu items (reminders.js), made once the thread exists
   // The people an @mention can name: a group's members, or a direct message's participants.
   const peopleInOpen = () => {
     const item = state.active ? findItem(state.active.kind, state.active.id) : null;
@@ -191,6 +194,8 @@ export async function startMessagesPage({ config, richText, push, calls = null }
     onCopyLink: message => tools?.copyLink(message) ?? false,
     drafts,
     mentionPeople: peopleInOpen,
+    // [Team tools] A message's More (⋯) menu: Remind me.
+    messageMenu: (message) => (message?.id && !message.deleted ? messageReminders?.itemsFor(message) || [] : []),
     runCode: (language, code) => api.runCode(language, code),
     // /dm sits at the site's root, so Profile is beside it, base path and all (a fork's /repo).
     profileUrl: new URL('profile', window.location.href).pathname,
@@ -268,6 +273,31 @@ export async function startMessagesPage({ config, richText, push, calls = null }
       return true;
     },
     onStarChange: () => render(),
+  });
+
+  // [Team tools] Remind me: set from a message's More menu, shown above the conversations while
+  // /dm is open.
+  const goToMessage = (kind, id, messageId) => {
+    if (!openConversation(kind, id)) return false;
+    page?.setAttribute('data-dm-view', 'thread');
+    thread.showMessage(String(messageId));
+    return true;
+  };
+  new ReminderAlerts({
+    host: byId('messagesReminders'),
+    reminders,
+    openMessage: (kind, id, messageId) => {
+      if (!goToMessage(kind, id, messageId)) notice.textContent = 'That conversation isn’t in your list any more.';
+    },
+    notify: ReminderAlerts.desktopNotifier(),
+  }).check();
+  messageReminders = new MessageReminders({
+    reminders,
+    active: () => state.active,
+    conversationName: openName,
+    myName: me.name,
+    excerpt: message => (typeof richText.replyExcerpt === 'function' ? richText.replyExcerpt(message.body, 200) : ''),
+    onChange: text => { notice.textContent = text; },
   });
 
   // The composer's own buttons, beside Attach: @, emoji and a code block.

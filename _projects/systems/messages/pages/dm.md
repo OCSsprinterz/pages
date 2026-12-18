@@ -59,6 +59,8 @@ the open conversation each start with a bar of the same height.
     <button type="button" class="ocs__btn small" id="messagesBannerNewGuest">New guest</button>
   </div>
   <p class="dm__notice" id="messagesNotice" role="status"></p>
+  {%- comment -%} Reminders as they come due (js/reminders.js): Open goes to the message, Done forgets it. {%- endcomment -%}
+  <div class="dm__reminders" id="messagesReminders" aria-live="polite" hidden></div>
 
   <div class="dm__shell">
 

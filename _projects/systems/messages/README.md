@@ -47,6 +47,7 @@ same way they reach a direct message.
 | `js/message-search.js` | The search box in the chat's header: debounced query for that chat (Spring for a DM, `searchGroup` for a group), matches listed under the header with the match marked, and jumping to the one picked. |
 | `js/group-search.js` | `GroupSearch`, static: searches the open group's loaded messages in the browser, in the shape Spring's DM search answers. |
 | `js/chat-export.js` | `ChatExport`, static: a conversation or a thread as Markdown (`toMarkdown`), a message's HTML and markers as Markdown, and the file's name. |
+| `js/reminders.js` | Remind me: `Reminders` (kept per account in this browser), `ReminderTimes` (the three choices), `MessageReminders` (the More menu's items) and `ReminderAlerts` (due reminders with Open and Done, and a desktop notification). |
 | `js/schedule-model.js` | "Add to calendar" without the page: the plain text of a message, the date and time it mentions (today, Friday, Nov 20, 3pm...), a starting title, and the request Spring's calendar takes. A message is turned into text once, and the description it writes holds no raw `<`, because `/calendar` shows a description as HTML. |
 | `js/schedule-dialog.js` | The dialog opened by the calendar button on a message: title, day and optional time, then saves one event to your own calendar. A reply's `[[reply:...]]` marker is left out of the text (`richText.stripChatMarkers`). |
 | `js/chat-socket.js` | The STOMP-over-SockJS connection to Spring's `/ws-chat`, one for `/dm` and one for each embed. A DM also follows its status topic (`follow(topic, onEvent, { statusTopic, onStatus })`). The Help Desk reuses it for `/topic/help-desk`. |
@@ -59,7 +60,7 @@ same way they reach a direct message.
 | `js/thread-replies.js`, `js/thread-panel.js` | Threads: `ThreadMarker` (the `[[thread:…]]` marker), `ThreadSummary` ("3 replies") and `ThreadPanel`, the thread beside the conversation. See [Threads and the Slack-style extras](#threads-and-the-slack-style-extras). |
 | `js/mentions.js` | `Mentions` (reading the @ being typed, marking `@Name` in a message) and `MentionMenu`, the composer's @ menu. |
 | `js/emoji-shortcodes.js` | `EmojiShortcodes`: `:tada:` → 🎉 in a message's words when it is sent. |
-| `js/local-prefs.js` | What this browser keeps per account: `LocalPrefs`, `Drafts`, `Starred` and `SavedItems`. |
+| `js/local-prefs.js` | What this browser keeps per account: `LocalPrefs`, `Drafts`, `Starred` and `SavedItems` (and, through `LocalPrefs`, `reminders.js`'s reminders). |
 | `js/saved-panel.js`, `js/workspace-tools.js` | The Saved items dialog, and `WorkspaceTools`: Save for later, the star, Copy link, the account card and the unread count in the tab's title. |
 | `js/jump-latest.js` | `JumpToLatest`: the button over the foot of the log once you scroll up. |
 | `tests/*.test.mjs` | Node tests: the models, the sidebar, the message log, the pane, the embed, the Shared panel and pins, sharing files, GitHub links and cards, the commands and code blocks, the Members dialog, the shared composer's `enterKey` and `destroy()`, `page_wiring.test.mjs` (every id the page script looks up is in `dm.md`), and `module_classes.test.mjs`, which fails if a newer module exports anything but classes. |
@@ -321,6 +322,17 @@ Four more tools, all in the browser or in chat markers, so Spring and the databa
   message they answer. An image is written as `[image]`, since it is stored inside the message.
   Text keeps its `&lt;` entities and Markdown characters are escaped, so nothing a message says
   becomes HTML or formatting it didn't have. Only `http`, `https` and `mailto` links stay links.
+- **Remind me about this.** More → Remind me in 20 minutes, in 1 hour, or tomorrow at 9:00 AM,
+  on any message, yours too. Once a message has a reminder, the menu shows Cancel reminder
+  instead. Reminders are kept in this browser per account (`ocs-messages:<uid>:reminders`, at
+  most 100), and nothing goes to Spring. While /dm is open in any tab, a due reminder shows
+  under the page's notice ("Reminder: Grace in Team Turing" and the message's words) with Open,
+  which goes to the message, and Done. If the browser already allows this site's notifications
+  (Notify my phone), it also gets one desktop notification. The page checks every 30 seconds
+  and when the tab comes back. It never asks for notification permission itself.
+  Reminders fire only while /dm is open. The rest of the site doesn't know which account the
+  browser's reminders belong to, and on a shared computer it could show one student another's
+  reminder. One that came due while /dm was closed shows the next time it opens.
 
 ## Embedding a conversation
 
